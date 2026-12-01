@@ -108,7 +108,7 @@ const HUD = {
     // lives
     for (let i = 0; i < Math.min(5, Math.max(0, p.lives)); i++) {
       ctx.save(); ctx.translate(W - 120 + i * 18, 17); ctx.scale(0.42, 0.42);
-      Draw.plane(ctx, 0, 0, PAINTS.plane.default, { shadow: false, thrust: false });
+      Draw.plane(ctx, 0, 0, paintOf('plane'), { shadow: false, thrust: false });
       ctx.restore();
     }
     if (p.lives > 5) UI.text(ctx, `x${p.lives}`, W - 22, 17, 13, '#fff', 'center');

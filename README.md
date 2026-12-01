@@ -6,7 +6,7 @@ All graphics, sound effects and music are generated in code. There are no image 
 
 ## Play
 
-Open `index.html` in any modern browser. If you turn on GitHub Pages for this repo, the game is playable at the Pages URL.
+Open `index.html` in any modern browser, or play online at **https://tonyferg1976.github.io/combat-attack/** once GitHub Pages is turned on (Settings → Pages → Deploy from branch `main`, folder `/ (root)`).
 
 | Action | Keyboard | Gamepad | Touch |
 |---|---|---|---|
@@ -17,7 +17,20 @@ Open `index.html` in any modern browser. If you turn on GitHub Pages for this re
 | Pause | P / Esc | Start | ❚❚ button |
 | Mute | M | | |
 
-## What's in this build (Phase 1)
+## What's in this build
+
+### Phase 2: shop and saving
+
+- **Shop** (title screen, level clear and game over), with four tabs:
+  - **Upgrades** (permanent): Reinforced Armour, Hot Rounds (damage), Turbo Engine, Pre-Charged Guns, Bomb Bay, Quick Recharge, Coin Magnet, Spare Pilot (extra lives)
+  - **Items** (used up automatically on your next run): Shield Charge, Repair Kit (auto-heals when health is low), Bomb Crate, Extra Life
+  - **Paint:** six paint jobs each for the tank and the plane, previewed live
+  - **Loadout:** buy and equip the weapon you start each level with
+- **Checkpoints:** progress is saved at every section. CONTINUE on the title screen picks up where you left off, and game over offers RETRY SECTION.
+- **Lifetime stats** saved (kills, bosses, coins earned, play time), plus a RESET PROGRESS option in Settings
+- Chain Lightning now has a longer range, so it can reach bosses from the bottom of the screen
+
+### Phase 1: core game
 
 - **Engine:** canvas renderer scaled for any screen, fixed-step game loop, keyboard + touch + gamepad input
 - **Two vehicles**
@@ -39,7 +52,7 @@ Open `index.html` in any modern browser. If you turn on GitHub Pages for this re
 | Phase | Content |
 |---|---|
 | 1 ✅ | Core engine, both vehicles, weapons, pickups, sound, Level 1 + 3 bosses |
-| 2 | Shop (upgrades, consumables, paint jobs, loadouts) and expanded saving |
+| 2 ✅ | Shop (upgrades, consumables, paint jobs, loadouts), checkpoints and expanded saving |
 | 3 | Levels 2–5: Desert Canyon, Frozen Tundra, Jungle Ruins, Ocean Strike |
 | 4 | Levels 6–10: Volcano Core, Neon City, Storm Skies, Alien Swamp, Orbital Station + final boss |
 | 5 | Polish, balancing, mobile tuning |
@@ -70,6 +83,7 @@ js/enemies.js     regular enemies and obstacles
 js/bosses.js      boss framework + boss designs
 js/levels.js      level data and wave patterns
 js/ui.js          menus and HUD
+js/shop.js        the shop screen and its catalogue
 js/game.js        game flow, collisions, rendering
 js/main.js        boot + main loop
 ```
