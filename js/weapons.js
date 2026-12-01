@@ -43,10 +43,10 @@ const Weapons = {
           const n = lvl >= 4 ? 3 : lvl >= 2 ? 2 : 1;
           for (let i = 0; i < n; i++) {
             const off = (i - (n - 1) / 2) * 7;
-            g.addBullet({ x: ox + Math.cos(ang + Math.PI / 2) * off, y: oy + Math.sin(ang + Math.PI / 2) * off, vx: Math.cos(ang) * 620, vy: Math.sin(ang) * 620, r: 5, dmg: (1.6 + lvl * 0.2) * dmgMul, owner: 'player', kind: 'shell', layer, life: 1.3, color: '#ffe066' });
+            g.addBullet({ x: ox + Math.cos(ang + Math.PI / 2) * off, y: oy + Math.sin(ang + Math.PI / 2) * off, vx: Math.cos(ang) * 620, vy: Math.sin(ang) * 620, r: 5, dmg: (2.4 + lvl * 0.35) * dmgMul, owner: 'player', kind: 'shell', layer, life: 1.3, color: '#ffe066' });
           }
           p.recoil = 4; Sound.play('cannon');
-          return 0.2 * rapid;
+          return 0.18 * rapid;
         }
         const n = Math.min(lvl, 4);
         for (let i = 0; i < n; i++) {
@@ -59,10 +59,10 @@ const Weapons = {
       }
       case 'spread': {
         const n = [3, 5, 5, 7, 9][lvl - 1];
-        const arc = [0.35, 0.5, 0.6, 0.75, 0.95][lvl - 1];
+        const arc = [0.35, 0.5, 0.6, 0.75, 0.95][lvl - 1] * (tank ? 0.6 : 1);
         for (let i = 0; i < n; i++) {
           const a = ang + (i / (n - 1) - 0.5) * arc;
-          shoot(a, 620, { kind: 'spread', dmg: 0.85 * dmgMul, r: 4, color: '#ff9f1c', life: 0.9 });
+          shoot(a, 620, { kind: 'spread', dmg: (tank ? 1.6 : 0.85) * dmgMul, r: 4, color: '#ff9f1c', life: 0.9 });
         }
         Sound.play('spread');
         return (tank ? 0.22 : 0.15) * rapid;
@@ -72,7 +72,7 @@ const Weapons = {
         for (let i = 0; i < n; i++) {
           const off = n === 1 ? 0 : (i ? 8 : -8);
           const px = ox + Math.cos(ang + Math.PI / 2) * off, py = oy + Math.sin(ang + Math.PI / 2) * off;
-          g.addBullet({ x: px, y: py, vx: Math.cos(ang) * 1100, vy: Math.sin(ang) * 1100, r: 4 + lvl * 0.6, dmg: (0.9 + lvl * 0.25) * dmgMul, owner: 'player', kind: 'laser', layer, life: 0.8, pierce: 3 + lvl, color: '#3ae0ff', ang });
+          g.addBullet({ x: px, y: py, vx: Math.cos(ang) * 1100, vy: Math.sin(ang) * 1100, r: 4 + lvl * 0.6, dmg: (0.9 + lvl * 0.25) * (tank ? 1.6 : 1) * dmgMul, owner: 'player', kind: 'laser', layer, life: 0.8, pierce: 3 + lvl, color: '#3ae0ff', ang });
         }
         if (lvl >= 5) { shoot(ang - 0.25, 1000, { kind: 'laser', pierce: 4, dmg: 1 * dmgMul, color: '#3ae0ff', ang: ang - 0.25 }); shoot(ang + 0.25, 1000, { kind: 'laser', pierce: 4, dmg: 1 * dmgMul, color: '#3ae0ff', ang: ang + 0.25 }); }
         Sound.play('laser');
@@ -80,7 +80,7 @@ const Weapons = {
       }
       case 'missile': {
         // main gun + homing missiles on alternate timer
-        if (tank) g.addBullet({ x: ox, y: oy, vx: Math.cos(ang) * 620, vy: Math.sin(ang) * 620, r: 5, dmg: 1.4 * dmgMul, owner: 'player', kind: 'shell', layer, life: 1.3, color: '#ffe066' });
+        if (tank) g.addBullet({ x: ox, y: oy, vx: Math.cos(ang) * 620, vy: Math.sin(ang) * 620, r: 5, dmg: 2.2 * dmgMul, owner: 'player', kind: 'shell', layer, life: 1.3, color: '#ffe066' });
         else { shoot(ang, 760, { x: p.x - 5 }); shoot(ang, 760, { x: p.x + 5 }); }
         p.missileT -= 1;
         if (p.missileT <= 0) {
@@ -217,6 +217,40 @@ const Weapons = {
         ctx.restore(); ctx.globalCompositeOperation = 'source-over';
         break;
       }
+      case 'lob': {
+        const k = b.age / b.flight, sc = 1 + Math.sin(k * Math.PI) * 0.8;
+        ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ctx.arc(U.lerp(b.sx, b.tx, k), U.lerp(b.sy, b.ty, k), 4, 0, TAU); ctx.fill();
+        ctx.fillStyle = '#2b2b2b'; ctx.beginPath(); ctx.arc(b.x, b.y, 5 * sc, 0, TAU); ctx.fill();
+        ctx.fillStyle = b.color; ctx.beginPath(); ctx.arc(b.x - 1.5 * sc, b.y - 1.5 * sc, 2 * sc, 0, TAU); ctx.fill();
+        break;
+      }
+      case 'shard': {
+        const a = Math.atan2(b.vy, b.vx);
+        ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(a);
+        ctx.fillStyle = 'rgba(170,230,255,0.35)'; ctx.beginPath(); ctx.ellipse(0, 0, b.r * 2.4, b.r * 1.3, 0, 0, TAU); ctx.fill();
+        ctx.fillStyle = '#bff0ff'; ctx.beginPath(); ctx.moveTo(b.r * 2, 0); ctx.lineTo(0, b.r * 0.8); ctx.lineTo(-b.r * 1.6, 0); ctx.lineTo(0, -b.r * 0.8); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#fff'; ctx.fillRect(-b.r * 0.6, -0.8, b.r * 1.8, 1.6);
+        ctx.restore();
+        break;
+      }
+      case 'frost':
+        ctx.fillStyle = `rgba(190,235,255,${Math.max(0, b.life / 0.9) * 0.6})`;
+        ctx.beginPath(); ctx.arc(b.x, b.y, b.r + b.age * 18, 0, TAU); ctx.fill();
+        break;
+      case 'boulder': {
+        ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.beginPath(); ctx.ellipse(b.x + 4, b.y + 6, b.r, b.r * 0.7, 0, 0, TAU); ctx.fill();
+        ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(b.age * 4);
+        ctx.fillStyle = '#6f6656'; ctx.beginPath(); ctx.arc(0, 0, b.r, 0, TAU); ctx.fill();
+        ctx.fillStyle = '#8d8470'; ctx.beginPath(); ctx.arc(-b.r * 0.3, -b.r * 0.3, b.r * 0.55, 0, TAU); ctx.fill();
+        ctx.strokeStyle = '#4a4438'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(-b.r * 0.6, 0); ctx.lineTo(b.r * 0.5, b.r * 0.4); ctx.stroke();
+        ctx.restore();
+        break;
+      }
+      case 'spit':
+        ctx.fillStyle = 'rgba(140,255,90,0.3)'; ctx.beginPath(); ctx.arc(b.x, b.y, b.r + 4, 0, TAU); ctx.fill();
+        ctx.fillStyle = '#7dff4a'; ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, TAU); ctx.fill();
+        ctx.fillStyle = '#eaffd0'; ctx.beginPath(); ctx.arc(b.x - 1, b.y - 1, b.r * 0.35, 0, TAU); ctx.fill();
+        break;
       case 'mine':
         ctx.fillStyle = '#333'; ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, TAU); ctx.fill();
         ctx.fillStyle = (Math.floor(b.age * 6) % 2) ? '#ff3030' : '#661010';

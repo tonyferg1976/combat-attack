@@ -22,7 +22,20 @@ class Game {
   }
   get diff() {
     const d = DIFFS[Save.data.settings.difficulty] || DIFFS[1];
-    return Object.assign({ fire: (base) => base / d.fireMul * U.rand(0.85, 1.15) }, d);
+    const lv = this.level && this.state !== 'title' ? this.level.id - 1 : 0;
+    const fm = d.fireMul * (1 + lv * 0.06);
+    return Object.assign({}, d, {
+      fire: (base) => base / fm * U.rand(0.85, 1.15),
+      hp: d.hp * (1 + lv * 0.12), bossHp: d.bossHp * (1 + lv * 0.4),
+      bulletSpeed: d.bulletSpeed * (1 + lv * 0.03), density: d.density * (1 + lv * 0.04),
+    });
+  }
+  // level music; boss tracks are transposed per level so each level sounds different
+  music(key) {
+    let def = SONGS[key];
+    const lv = this.level ? this.level.id - 1 : 0;
+    if (key === 'boss' || key === 'miniBoss') def = Object.assign({}, def, { root: def.root + [0, 2, -2, 3, -3, 5, 1, -1, 4, -4][lv % 10] });
+    Sound.playMusic(def, key + '#' + lv);
   }
 
   // ======================= SCREENS =======================
@@ -113,6 +126,7 @@ class Game {
     this.stats = { kills: 0, deaths: 0, time: 0 };
     this.enemies = []; this.bullets = []; this.ebullets = []; this.pickups = []; this.coins = []; this.bolts = []; this.queue = [];
     this.banners = []; FX.reset();
+    this.hz = { wx: [] };
     const p = this.player = new Player(this, level.sections[secIdx].vehicle);
     if (cp) {
       this.score = cp.score || 0;
@@ -134,7 +148,7 @@ class Game {
     this.section = this.level.sections[i];
     this.spawner = new Spawner(this, this.level, this.section);
     this.phase = 'intro'; this.phaseT = 0; this.boss = null; this.gate = null; this.gateSpawned = false;
-    Sound.playMusic(SONGS[this.level.music], this.level.music);
+    this.music(this.level.music);
     if (first) this.banner(`LEVEL ${this.level.id}`, '#ffd23f', 2.6, this.level.name, 40);
     this.later(first ? 1.2 : 0, () => this.banner(`SECTION ${i + 1}`, '#7df9ff', 1.8, i === 2 ? 'MAIN BOSS AHEAD' : 'MINI-BOSS AHEAD'));
     if (this.player.mode !== this.section.vehicle) this.later(0.3, () => this.player.startTransform(this.section.vehicle));
@@ -222,14 +236,27 @@ class Game {
     const p = this.player;
     p.lives = 2; p.dead = false; p.hp = p.maxHp; p.invuln = 3; p.x = W / 2; p.y = H - 110;
     this.state = 'play'; Input.setButtons(this.touchBtns);
-    Sound.playMusic(this.boss ? SONGS[this.section.bossMusic] : SONGS[this.level.music], this.boss ? this.section.bossMusic : this.level.music);
+    this.music(this.boss ? this.section.bossMusic : this.level.music);
   }
 
   // ======================= SPAWNING =======================
   spawn(type, x, y, opts = {}) {
     const T = ETYPES[type];
     if (T.obstacle && this.player.mode !== 'tank') return null;
+    if (T.water && !this.theme.water) type = 'tank';
+    if (this.theme.roadClamp && T.layer === 'ground' && !ETYPES[type].water && type !== 'soldier') {
+      // on Ocean Strike, land units sit on the causeway
+      const rx = this.theme.roadX(this.bg.dist + (H - y));
+      x = rx + U.clamp(x - W / 2, -1, 1) * U.rand(0, this.theme.roadHalf - 18);
+      opts.lane = x - rx; opts.vx = 0;
+    }
+    if (ETYPES[type].water && this.theme.roadClamp) {
+      const rx = this.theme.roadX(this.bg.dist + (H - y));
+      if (Math.abs(x - rx) < this.theme.roadHalf + 40) x = rx + (x < rx ? -1 : 1) * (this.theme.roadHalf + U.rand(50, 120));
+      x = U.clamp(x, 24, W - 24);
+    }
     const e = makeEnemy(type, x, y, Object.assign({ hpMul: this.diff.hp }, opts));
+    if (this.theme.rock && T.obstacle) e.tint = this.theme.rock;
     this.enemies.push(e);
     return e;
   }
@@ -241,6 +268,12 @@ class Game {
     if (b.speed) b.speed *= this.diff.bulletSpeed;
     this.ebullets.push(b);
     Sound.play('enemyShot');
+    return b;
+  }
+  // a mortar shell that arcs to a point on the ground and explodes there
+  enemyLob(x, y, tx, ty, flight = 1.4, o = {}) {
+    const b = Object.assign({ kind: 'lob', x, y, sx: x, sy: y, tx, ty, flight, life: flight, age: 0, r: 6, dmg: 1.5, radius: 34, vx: 0, vy: 0, color: this.theme.bullet }, o);
+    this.ebullets.push(b); Sound.play('bombDrop');
     return b;
   }
   aimShot(e, spd, o) { return this.enemyShot(e.x, e.y, U.angle(e.x, e.y, this.player.x, this.player.y), spd, o); }
@@ -257,7 +290,9 @@ class Game {
     if (e.dead) return;
     if (e.invuln) { Sound.play('clang'); FX.spark(hx, hy, '#ccc', 2, 80); return; }
     dmg *= e.armor || 1;
-    e.hp -= dmg; e.flash = 0.06;
+    e.hp -= dmg;
+    // brief white hit-flash, rate-limited so heavily-hit targets keep their colours
+    if (!(e.nextFlash > this.time)) { e.flash = 0.05; e.nextFlash = this.time + 0.14; }
     if ((e.armor || 1) < 1) Sound.play('clang'); else Sound.play('hit');
     if (e.hp <= 0) this.killEnemy(e);
   }
@@ -349,6 +384,8 @@ class Game {
     const want = base * (this.phase === 'boss' ? 0.6 : 1);
     this.scrollSpeed = U.approach(this.scrollSpeed, want, 80 * dt);
     this.bg.update(dt, this.scrollSpeed, p.mode === 'plane');
+    if (this.theme.update) this.theme.update(this, dt, this.hz);
+    this.updateWeather(dt);
 
     // ---- scheduled events ----
     for (let i = this.queue.length - 1; i >= 0; i--) {
@@ -380,7 +417,7 @@ class Game {
         if (this.phaseT > 3) {
           this.phase = 'boss'; this.phaseT = 0;
           this.boss = new Boss(this, this.section.boss, !!this.section.main);
-          Sound.playMusic(SONGS[this.section.bossMusic], this.section.bossMusic);
+          this.music(this.section.bossMusic);
         }
         break;
       case 'boss':
@@ -448,7 +485,7 @@ class Game {
           const dmg = Weapons.bombDamage(this.player);
           for (const e of this.enemies) {
             if (e.dead || (e.layer !== 'ground' && !(e.part && e.bossRef.def.ground))) continue;
-            if (U.dist2(e.x, e.y, b.x, b.y) < (48 + e.r) ** 2) this.damageEnemy(e, e === b.target ? dmg : dmg * 0.6, b.x, b.y);
+            if (U.dist2(e.x, e.y, b.x, b.y) < (48 + e.r) ** 2) this.damageEnemy(e, (e === b.target ? dmg : dmg * 0.6) * (e.part ? 0.6 : 1), b.x, b.y);
           }
         }
         continue;
@@ -484,7 +521,26 @@ class Game {
         b.vx = Math.cos(a) * sp; b.vy = Math.sin(a) * sp;
         if (Math.random() < 0.4) FX.smoke(b.x, b.y, 1, 'rgba(220,220,220,0.5)');
       }
+      if (b.kind === 'lob') {
+        b.ty += this.scrollSpeed * dt * (b.fixed ? 0 : 1);
+        const k = b.age / b.flight;
+        b.x = U.lerp(b.sx, b.tx, k); b.y = U.lerp(b.sy, b.ty, k) - Math.sin(k * Math.PI) * 90;
+        if (b.age >= b.flight) {
+          FX.explosion(b.tx, b.ty, 0.9); Sound.play('bombHit'); FX.addShake(3);
+          if (!p.dead && p.vulnerable && U.dist2(p.x, p.y, b.tx, b.ty) < (b.radius + p.r * 0.5) ** 2) {
+            if (this.params.get('god') !== '1') p.hurt(b.dmg);
+          }
+          this.ebullets.splice(i, 1);
+        }
+        continue;
+      }
       b.x += b.vx * dt; b.y += b.vy * dt;
+      if (b.split && b.age >= (b.splitAt || 1)) {
+        // cluster shell bursts into shards
+        for (let k = 0; k < b.split; k++) this.enemyShot(b.x, b.y, k / b.split * TAU + b.age, 170, { kind: 'shard', r: 4, color: '#bff0ff' });
+        FX.ring(b.x, b.y, '#bff0ff', 220, 0.3, 3); Sound.play('clang');
+        this.ebullets.splice(i, 1); continue;
+      }
       if (b.kind === 'mine') { b.vx *= Math.exp(-dt); b.vy *= Math.exp(-1.5 * dt); b.y += this.scrollSpeed * dt; }
       if (b.life <= 0 || b.y < -60 || b.y > H + 40 || b.x < -40 || b.x > W + 40) {
         if (b.kind === 'mine' && b.life <= 0) FX.explosion(b.x, b.y, 0.5);
@@ -566,8 +622,10 @@ class Game {
     // enemy bullets vs player
     for (let i = this.ebullets.length - 1; i >= 0; i--) {
       const b = this.ebullets[i];
+      if (b.kind === 'lob') continue;
       const rr = b.r + hr;
       if (U.dist2(b.x, b.y, p.x, p.y) < rr * rr && p.vulnerable) {
+        if (b.slow) { p.slowT = Math.max(p.slowT || 0, b.slow); }
         if (this.params.get('god') !== '1') p.hurt(b.dmg || 1);
         else p.invuln = 0.3;
         if (b.kind === 'mine' || b.kind === 'emissile') FX.explosion(b.x, b.y, 0.6);
@@ -580,7 +638,7 @@ class Game {
       if (e.dead || e.obstacle) continue;
       const rr = e.r + p.r * 0.8;
       if (U.dist2(e.x, e.y, p.x, p.y) > rr * rr) continue;
-      if (e.part) { if (p.vulnerable) p.hurt(1); continue; }
+      if (e.part) { if (p.vulnerable && !e.ghost) p.hurt(1); continue; }
       if (p.mode === 'plane' && e.layer === 'air') {
         if (p.vulnerable) { p.hurt(2); this.damageEnemy(e, 8, e.x, e.y); }
       } else if (p.mode === 'tank' && e.layer === 'ground') {
@@ -616,12 +674,14 @@ class Game {
   renderPlay(ctx) {
     const p = this.player;
     this.bg.draw(ctx);
+    if (this.theme.drawGround) this.theme.drawGround(ctx, this, this.hz);
     if (p.mode === 'plane') this.bg.drawCloudShadows(ctx);
     if (this.gate) this.drawGate(ctx, this.gate);
     // ground layer
     for (const e of this.enemies) if (!e.part && e.layer === 'ground') ETYPES[e.type].draw(ctx, e, this);
     if (this.boss && this.boss.def.ground) this.boss.draw(ctx);
     for (const b of this.ebullets) if (b.kind === 'mine') Weapons.drawBullet(ctx, b);
+    for (const b of this.ebullets) if (b.kind === 'lob') this.drawLobTarget(ctx, b);
     if (p.mode === 'plane') {
       ctx.strokeStyle = `rgba(255,70,50,${0.6 + 0.4 * Math.sin(this.time * 20)})`; ctx.lineWidth = 2;
       for (const e of this.enemies) {
@@ -634,6 +694,7 @@ class Game {
     }
     for (const b of this.bullets) if (b.kind === 'bomb') Weapons.drawBullet(ctx, b);
     if (p.mode === 'tank' || (p.transform && p.transform.to === 'plane' && !p.transform.swapped)) p.draw(ctx);
+    if (this.theme.drawCanopy) this.theme.drawCanopy(ctx, this, this.hz);
     // air layer
     this.bg.drawLowClouds(ctx);
     for (const e of this.enemies) if (!e.part && e.layer === 'air') ETYPES[e.type].draw(ctx, e, this);
@@ -649,6 +710,8 @@ class Game {
     this.drawBolts(ctx);
     FX.draw(ctx);
     this.bg.drawHighClouds(ctx);
+    this.drawWeather(ctx);
+    if (this.theme.drawOver) this.theme.drawOver(ctx, this, this.hz);
     if (FX.flash > 0) { ctx.globalAlpha = Math.min(0.7, FX.flash); ctx.fillStyle = FX.flashColor; ctx.fillRect(-20, -20, W + 40, H + 40); ctx.globalAlpha = 1; }
     if (this.phase === 'bossWarn') {
       const a = 0.15 + 0.12 * Math.sin(this.phaseT * 10);
@@ -657,6 +720,45 @@ class Game {
     HUD.draw(ctx, this);
   }
 
+  updateWeather(dt) {
+    const wt = this.theme.weather;
+    if (!wt) return;
+    const wx = this.hz.wx;
+    const target = wt.n * (this.hz.stormK ? 1 + this.hz.stormK * 3 : 1);
+    while (wx.length < target) wx.push({ x: U.rand(-40, W + 40), y: U.rand(-H, H), s: Math.random(), ph: Math.random() * TAU });
+    if (wx.length > target + 5) wx.length = Math.ceil(target);
+    for (const f of wx) {
+      switch (wt.type) {
+        case 'snow': f.x += Math.sin(this.time * 1.5 + f.ph) * 20 * dt - 10 * dt; f.y += (40 + f.s * 50 + this.scrollSpeed * 0.6) * dt; break;
+        case 'sand': f.x += (220 + f.s * 300) * dt * (0.3 + (this.hz.stormK || 0)); f.y += (20 + this.scrollSpeed * 0.5) * dt; break;
+        case 'rain': f.x -= 60 * dt; f.y += (620 + f.s * 200) * dt; break;
+        case 'spray': f.y += (this.scrollSpeed + 30) * dt; f.x += Math.sin(this.time + f.ph) * 10 * dt; break;
+        case 'fireflies': f.x += Math.sin(this.time * 0.7 + f.ph) * 25 * dt; f.y += (this.scrollSpeed * 0.4 + Math.cos(this.time + f.ph) * 15) * dt; break;
+      }
+      if (f.y > H + 10) { f.y = -10; f.x = U.rand(-40, W + 40); }
+      if (f.x > W + 40) f.x = -40; if (f.x < -40) f.x = W + 40;
+    }
+  }
+  drawWeather(ctx) {
+    const wt = this.theme.weather;
+    if (!wt) return;
+    for (const f of this.hz.wx) {
+      switch (wt.type) {
+        case 'snow': ctx.fillStyle = `rgba(255,255,255,${0.5 + f.s * 0.5})`; ctx.beginPath(); ctx.arc(f.x, f.y, 1 + f.s * 2.2, 0, TAU); ctx.fill(); break;
+        case 'sand': ctx.strokeStyle = `rgba(240,200,130,${0.25 + f.s * 0.35})`; ctx.lineWidth = 1 + f.s; ctx.beginPath(); ctx.moveTo(f.x, f.y); ctx.lineTo(f.x - 10 - f.s * 18, f.y - 2); ctx.stroke(); break;
+        case 'rain': ctx.strokeStyle = 'rgba(190,220,255,0.35)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(f.x, f.y); ctx.lineTo(f.x - 3, f.y + 14); ctx.stroke(); break;
+        case 'spray': ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.fillRect(f.x, f.y, 2, 2); break;
+        case 'fireflies': { const a = 0.4 + 0.6 * Math.abs(Math.sin(this.time * 3 + f.ph)); ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = `rgba(220,255,120,${a * 0.6})`; ctx.beginPath(); ctx.arc(f.x, f.y, 2.5, 0, TAU); ctx.fill(); ctx.globalCompositeOperation = 'source-over'; break; }
+      }
+    }
+  }
+  drawLobTarget(ctx, b) {
+    const k = b.age / b.flight;
+    ctx.strokeStyle = `rgba(255,60,40,${0.4 + 0.5 * k})`; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(b.tx, b.ty, b.radius, 0, TAU); ctx.stroke();
+    ctx.fillStyle = `rgba(255,60,40,${0.12 + 0.2 * k})`;
+    ctx.beginPath(); ctx.arc(b.tx, b.ty, b.radius * k, 0, TAU); ctx.fill();
+  }
   drawGate(ctx, gt) {
     const y = gt.y, h = 110;
     ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.fillRect(0, y - h / 2 + 6, W, h);
@@ -734,7 +836,7 @@ class Game {
       UI.text(ctx, `HIGH SCORE ${U.fmt(Save.data.highScore)}`, W / 2, H - 52, 14, '#ffd23f');
       Draw.coin(ctx, W / 2 - 40, H - 28, t);
       UI.text(ctx, U.fmt(Save.data.coins), W / 2 - 28, H - 28, 14, '#ffd23f', 'left');
-      UI.text(ctx, 'v0.2 · Phase 2', W - 8, H - 10, 10, 'rgba(255,255,255,0.5)', 'right', { stroke: false });
+      UI.text(ctx, 'v0.3 · Phase 3', W - 8, H - 10, 10, 'rgba(255,255,255,0.5)', 'right', { stroke: false });
     } else if (this.state === 'levels') {
       UI.text(ctx, 'SELECT LEVEL', W / 2, 50, 30, '#ffd23f');
       this.menu.draw(ctx, t);

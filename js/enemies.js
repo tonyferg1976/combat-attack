@@ -110,6 +110,7 @@ const ETYPES = {
     update(e, dt, g) {
       e.y += e.drive * dt; e.x += e.vx * dt;
       if (e.x < 20 || e.x > W - 20) e.vx *= -1;
+      if (g.theme.roadClamp) e.x = U.lerp(e.x, g.theme.roadX(g.bg.dist + (H - e.y)) + (e.lane || 0), Math.min(1, dt * 4));
       e.tread += dt * 20;
       const want = U.angle(e.x, e.y, g.player.x, g.player.y);
       e.turret += U.clamp(U.angDiff(e.turret, want), -2 * dt, 2 * dt);
@@ -178,6 +179,56 @@ const ETYPES = {
       if (e.fireT <= 0 && e.y > 20 && e.y < H - 120) { e.fireT = g.diff.fire(3.5); g.aimShot(e, 150, { r: 3 }); }
     },
     draw(ctx, e, g) { Draw.soldier(ctx, e.x, e.y, g.theme.enemy, e.t, { flash: e.flash > 0 }); },
+  },
+
+  buggy: {
+    // fast desert raider that zig-zags down the screen
+    layer: 'ground', r: 12, hp: 3, score: 160, coins: 1,
+    init(e) { e.ph = Math.random() * TAU; e.fireT = U.rand(0.6, 1.4); e.spd = e.spd || U.rand(90, 130); },
+    update(e, dt, g) {
+      const px = e.x;
+      e.y += e.spd * dt;
+      e.x += Math.cos(e.t * 2.6 + e.ph) * 150 * dt;
+      e.x = U.clamp(e.x, 16, W - 16);
+      e.rot = U.clamp((e.x - px) / dt / 300, -0.6, 0.6);
+      if (Math.random() < 0.3) FX.smoke(e.x, e.y - 12, 1, g.theme.dust || 'rgba(200,170,110,0.5)');
+      e.fireT -= dt;
+      if (e.fireT <= 0 && e.y > 20 && e.y < g.player.y - 60) { e.fireT = g.diff.fire(1.6); g.aimShot(e, 230, { r: 3.5 }); }
+    },
+    draw(ctx, e, g) { Draw.buggy(ctx, e.x, e.y, g.theme.enemy, { flash: e.flash > 0, rot: e.rot || 0, t: e.t }); },
+  },
+  boat: {
+    // gunboat on open water
+    layer: 'ground', r: 16, hp: 6, score: 240, coins: 2, water: true,
+    init(e) { e.ph = Math.random() * TAU; e.fireT = U.rand(0.8, 1.6); e.burst = 0; e.aim = Math.PI / 2; },
+    update(e, dt, g) {
+      e.y += 25 * dt;
+      e.x += Math.sin(e.t * 0.9 + e.ph) * 40 * dt;
+      e.aim += U.clamp(U.angDiff(e.aim, U.angle(e.x, e.y, g.player.x, g.player.y)), -3 * dt, 3 * dt);
+      e.fireT -= dt;
+      if (e.fireT <= 0 && e.y > 20 && e.y < H - 100) {
+        if (e.burst <= 0) e.burst = 3;
+        e.burst--; g.enemyShot(e.x, e.y, e.aim, 220, { r: 3.5 });
+        e.fireT = e.burst > 0 ? 0.14 : g.diff.fire(2.0);
+      }
+    },
+    draw(ctx, e, g) { Draw.boat(ctx, e.x, e.y, g.theme.enemy, { flash: e.flash > 0, aim: e.aim, t: e.t }); },
+  },
+  mortar: {
+    // lobs shells at where you are standing — keep moving!
+    layer: 'ground', r: 14, hp: 5, score: 220, coins: 2,
+    init(e) { e.fireT = U.rand(1, 2.2); },
+    update(e, dt, g) {
+      e.fireT -= dt;
+      if (e.fireT <= 0 && e.y > 10 && e.y < H - 160) {
+        e.fireT = g.diff.fire(3.0);
+        const p = g.player;
+        g.enemyLob(e.x, e.y, p.x + p.vx * 0.4, p.y + p.vy * 0.4, 1.3);
+        e.recoil = 1;
+      }
+      e.recoil = Math.max(0, (e.recoil || 0) - dt * 3);
+    },
+    draw(ctx, e, g) { Draw.mortar(ctx, e.x, e.y, g.theme.enemyAlt, { flash: e.flash > 0, recoil: e.recoil || 0 }); },
   },
 
   // ---------------- OBSTACLES (block the tank) ----------------

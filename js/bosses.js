@@ -5,7 +5,7 @@ class Boss {
   constructor(g, id, isMain) {
     this.g = g; this.id = id; this.def = BOSSES[id]; this.isMain = isMain;
     this.name = this.def.name;
-    this.x = W / 2; this.y = -160; this.t = 0;
+    this.x = W / 2; this.y = -160; this.t = 0; this.homeY = this.def.homeY || 150;
     this.state = 'enter'; this.parts = []; this.beams = []; this.dieT = 0;
     this.hpMul = g.diff.bossHp;
     this.def.create(this, g);
@@ -41,7 +41,7 @@ class Boss {
         const pl = g.player;
         if (!pl.dead) {
           const ex = bm.x + Math.cos(bm.a) * 1200, ey = bm.y + Math.sin(bm.a) * 1200;
-          if (segDist(pl.x, pl.y, bm.x, bm.y, ex, ey) < bm.w / 2 + pl.r * 0.6) pl.hurt(2);
+          if (segDist(pl.x, pl.y, bm.x, bm.y, ex, ey) < bm.w / 2 + pl.r * 0.6) { if (bm.slow) pl.slowT = Math.max(pl.slowT || 0, bm.slow); if (!(pl.g.params.get('god') === '1')) pl.hurt(bm.dmg || 2); }
         }
         if (Math.random() < 0.5) FX.spark(bm.x + Math.cos(bm.a) * U.rand(30, 600), bm.y + Math.sin(bm.a) * U.rand(30, 600), bm.color || '#ff6040', 1, 100);
       }
@@ -141,9 +141,9 @@ const BOSSES = {
   convoy: {
     name: 'ARMOURED CONVOY', w: 220, h: 120, homeY: 160, ground: true,
     create(b) {
-      b.part('apc', 0, 0, 30, 60, { score: 2000, coins: 10 });
-      b.part('escortL', -78, 26, 18, 22, { score: 600, coins: 4 });
-      b.part('escortR', 78, 26, 18, 22, { score: 600, coins: 4 });
+      b.part('apc', 0, 0, 30, 75, { score: 2000, coins: 10 });
+      b.part('escortL', -78, 26, 18, 26, { score: 600, coins: 4 });
+      b.part('escortR', 78, 26, 18, 26, { score: 600, coins: 4 });
       b.turret = Math.PI / 2; b.tread = 0; b.dir = 1;
     },
     update(b, dt, g) {
@@ -267,11 +267,11 @@ const BOSSES = {
   ironclad: {
     name: 'IRONCLAD', w: 230, h: 240, homeY: 185, ground: true,
     create(b) {
-      b.part('core', 0, 10, 36, 180, { score: 5000, coins: 20, armor: 0.4 });
-      b.part('t1', -78, -70, 18, 28, { score: 800, coins: 4, vital: false });
-      b.part('t2', 78, -70, 18, 28, { score: 800, coins: 4, vital: false });
-      b.part('t3', -78, 70, 18, 28, { score: 800, coins: 4, vital: false });
-      b.part('t4', 78, 70, 18, 28, { score: 800, coins: 4, vital: false });
+      b.part('core', 0, 10, 36, 220, { score: 5000, coins: 20, armor: 0.4 });
+      b.part('t1', -78, -70, 18, 32, { score: 800, coins: 4, vital: false });
+      b.part('t2', 78, -70, 18, 32, { score: 800, coins: 4, vital: false });
+      b.part('t3', -78, 70, 18, 32, { score: 800, coins: 4, vital: false });
+      b.part('t4', 78, 70, 18, 32, { score: 800, coins: 4, vital: false });
       b.cannon = Math.PI / 2; b.tread = 0; b.tx = W / 2;
     },
     update(b, dt, g) {

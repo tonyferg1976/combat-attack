@@ -19,6 +19,24 @@ Open `index.html` in any modern browser, or play online at **https://tonyferg197
 
 ## What's in this build
 
+### Phase 3: Levels 2–5
+
+| Level | Hazard | Mini-boss 1 | Mini-boss 2 | Main boss |
+|---|---|---|---|---|
+| 2 · Desert Canyon | Sandstorms cut visibility; mortars | Dune Raiders (orbiting buggies; leader rams you) | Scorpion Walker (claws, laser stinger, acid spit) | Sand Crawler (drone hangars, mortar cannons, sweeping sand beam) |
+| 3 · Frozen Tundra | Icy ground makes the tank slide | Frost Hovercraft (ice-shard arcs, mines) | Ice-Breaker Cannon (shield generators, cluster shells, icicle rain, freeze ray) | Polar Mech (gatling, homing missiles, stomp waves, freeze breath that slows you) |
+| 4 · Jungle Ruins | Tree canopy hides ground units; rain | Canopy Hunter (vanishes into the trees, ambushes) | Temple Gate (fire-beam eyes, rolling boulders, jade gem) | Stone Serpent (10-segment snake; each segment you break speeds it up) |
+| 5 · Ocean Strike | Tank is confined to a causeway; gunboats on the water | Sea Devil Sub (dives and resurfaces with torpedoes) | Gunboat Pack (three boats; the last one goes berserk) | Super Carrier (launches jets, CIWS guns, radar-guided missiles) |
+
+Also new in this phase:
+- New enemies: dune buggies, gunboats, and mortars that lob shells at where you're standing (watch for the red target circles)
+- Weather for every world: sand, snow, rain and sea spray
+- Each level has its own music track, and the boss themes change key per level
+- Difficulty ramps up across levels, with tougher enemies and bosses
+- Balance: the tank's weapons hit harder so it keeps pace with the plane, and hit-flashes no longer turn bosses white
+- The player's plane has a dark outline, so it stays visible over snow
+
+
 ### Phase 2: shop and saving
 
 - **Shop** (title screen, level clear and game over), with four tabs:
@@ -53,7 +71,7 @@ Open `index.html` in any modern browser, or play online at **https://tonyferg197
 |---|---|
 | 1 ✅ | Core engine, both vehicles, weapons, pickups, sound, Level 1 + 3 bosses |
 | 2 ✅ | Shop (upgrades, consumables, paint jobs, loadouts), checkpoints and expanded saving |
-| 3 | Levels 2–5: Desert Canyon, Frozen Tundra, Jungle Ruins, Ocean Strike |
+| 3 ✅ | Levels 2–5: Desert Canyon, Frozen Tundra, Jungle Ruins, Ocean Strike |
 | 4 | Levels 6–10: Volcano Core, Neon City, Storm Skies, Alien Swamp, Orbital Station + final boss |
 | 5 | Polish, balancing, mobile tuning |
 
@@ -80,7 +98,8 @@ js/themes.js      level themes and the scrolling background
 js/weapons.js     player weapons, bullets, pickups
 js/player.js      tank / plane player
 js/enemies.js     regular enemies and obstacles
-js/bosses.js      boss framework + boss designs
+js/bosses.js      boss framework + Level 1 bosses
+js/bosses2.js     Level 2–5 bosses
 js/levels.js      level data and wave patterns
 js/ui.js          menus and HUD
 js/shop.js        the shop screen and its catalogue

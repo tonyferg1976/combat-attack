@@ -123,6 +123,251 @@ const THEMES = {
       Paint.speckle(ctx, rng, w, h, 'rgba(255,255,255,0.12)', 60, 2);
     },
   },
+
+  // ======================= LEVEL 2 =======================
+  desertCanyon: {
+    name: 'Desert Canyon',
+    enemy: { body: '#7a3b2e', dark: '#4a2219', light: '#b5654f', accent: '#f2d16b', glass: '#ffd36b', tread: '#2a1712' },
+    enemyAlt: { body: '#5b5f47', dark: '#34372a', light: '#8a8f6e', accent: '#e2533b', glass: '#ffd36b', tread: '#1f2018' },
+    boss: { body: '#a0703f', dark: '#5e3f20', light: '#d9a868', accent: '#d8362b', glass: '#ffe066', tread: '#2b1d10' },
+    bullet: '#ff7a2f', clouds: '#fff3dc', rock: '#b98b5e', dust: 'rgba(210,175,115,0.55)',
+    weather: { type: 'sand', n: 22 },
+    roadX: (wy) => W / 2 + Math.sin(wy / 420) * 90 + Math.sin(wy / 150) * 20,
+    wallL: (wy) => 34 + Math.sin(wy / 260) * 22 + Math.sin(wy / 97) * 10,
+    wallR: (wy) => 34 + Math.sin(wy / 310 + 2) * 22 + Math.sin(wy / 83) * 10,
+    paintChunk(ctx, k, rng) {
+      const w = W, h = CHUNK_H, wy0 = (k + 1) * CHUNK_H;
+      ctx.fillStyle = '#dfb56e'; ctx.fillRect(0, 0, w, h);
+      Paint.patches(ctx, rng, w, h, ['#e8c483', '#d2a45c', '#c9984f', '#efd29a'], 24, 20, 60);
+      // dune ripples
+      ctx.strokeStyle = 'rgba(160,110,50,0.22)'; ctx.lineWidth = 2;
+      for (let i = 0; i < 14; i++) {
+        const x0 = rng() * w, y0 = rng() * h, len = 30 + rng() * 60;
+        ctx.beginPath(); ctx.moveTo(x0, y0); ctx.quadraticCurveTo(x0 + len / 2, y0 - 8, x0 + len, y0); ctx.stroke();
+      }
+      Paint.path(ctx, (y) => this.roadX(y), wy0, h, 40, '#caa46a', '#ad8549');
+      ctx.strokeStyle = 'rgba(120,80,40,0.3)'; ctx.lineWidth = 2;
+      for (const off of [-9, 9]) { ctx.beginPath(); for (let y = -8; y <= h + 8; y += 8) { const x = this.roadX(wy0 - y) + off; y === -8 ? ctx.moveTo(x, y) : ctx.lineTo(x, y); } ctx.stroke(); }
+      // cacti & bleached rocks
+      for (let i = 0; i < 5; i++) {
+        const x = 60 + rng() * (w - 120), y = rng() * h;
+        if (Math.abs(x - this.roadX(wy0 - y)) < 40) continue;
+        if (rng() < 0.55) {
+          ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(x + 3, y - 10, 7, 24);
+          ctx.fillStyle = '#3f7a3a'; Draw.rrect(ctx, x - 3, y - 14, 7, 26, 3); ctx.fill();
+          Draw.rrect(ctx, x - 10, y - 6, 5, 11, 2); ctx.fill(); Draw.rrect(ctx, x + 5, y - 10, 5, 10, 2); ctx.fill();
+          ctx.fillStyle = '#62a35a'; ctx.fillRect(x - 1, y - 13, 2, 22);
+        } else Paint.rock(ctx, x, y, 6 + rng() * 8, '#d9c3a0', rng);
+      }
+      // canyon walls (mesa layers)
+      for (const side of [-1, 1]) {
+        const fw = side < 0 ? this.wallL : this.wallR;
+        const edge = (y) => (side < 0 ? fw(wy0 - y) : w - fw(wy0 - y));
+        const layers = [['#7a3e22', 0], ['#94502b', 6], ['#b0683a', 12], ['#c98552', 18]];
+        for (const [col, inset] of layers) {
+          ctx.fillStyle = col; ctx.beginPath();
+          ctx.moveTo(side < 0 ? 0 : w, -4);
+          for (let y = -4; y <= h + 4; y += 8) ctx.lineTo(edge(y) - side * inset, y);
+          ctx.lineTo(side < 0 ? 0 : w, h + 4); ctx.closePath(); ctx.fill();
+        }
+        ctx.strokeStyle = 'rgba(60,25,10,0.5)'; ctx.lineWidth = 4; ctx.beginPath();
+        for (let y = -4; y <= h + 4; y += 8) { const x = edge(y) + side * 2; y === -4 ? ctx.moveTo(x, y) : ctx.lineTo(x, y); }
+        ctx.stroke();
+      }
+      Paint.speckle(ctx, rng, w, h, 'rgba(120,80,30,0.18)', 90, 2);
+    },
+    update(g, dt, hz) {
+      // sandstorms roll through every so often
+      if (hz.stormT === undefined) { hz.stormT = 18; hz.stormK = 0; hz.storm = 0; }
+      if (g.phase === 'boss' || g.phase === 'bossWarn') { hz.storm = 0; }
+      else if (hz.storm > 0) hz.storm -= dt;
+      else if ((hz.stormT -= dt) <= 0) { hz.stormT = U.rand(22, 30); hz.storm = 8; g.banner('SANDSTORM!', '#f2c879', 1.6, 'visibility reduced', 30); Sound.play('roll'); }
+      hz.stormK = U.approach(hz.stormK, hz.storm > 0 ? 1 : 0, dt * 0.6);
+    },
+    drawOver(ctx, g, hz) {
+      if (!hz.stormK) return;
+      ctx.fillStyle = `rgba(214,168,98,${0.42 * hz.stormK})`; ctx.fillRect(0, 0, W, H);
+      const grd = ctx.createRadialGradient(g.player.x, g.player.y, 60, g.player.x, g.player.y, 420);
+      grd.addColorStop(0, 'rgba(214,168,98,0)'); grd.addColorStop(1, `rgba(190,140,80,${0.35 * hz.stormK})`);
+      ctx.fillStyle = grd; ctx.fillRect(0, 0, W, H);
+    },
+  },
+
+  // ======================= LEVEL 3 =======================
+  frozenTundra: {
+    name: 'Frozen Tundra',
+    enemy: { body: '#3b4a5c', dark: '#1f2833', light: '#6e8296', accent: '#ff4a3a', glass: '#9be7ff', tread: '#141a21' },
+    enemyAlt: { body: '#5d6b4e', dark: '#363f2c', light: '#8b9a78', accent: '#ffb02d', glass: '#9be7ff', tread: '#1b2016' },
+    boss: { body: '#4f6b86', dark: '#253545', light: '#8fb0cc', accent: '#ff3b5c', glass: '#6ff0ff', tread: '#1a2430' },
+    bullet: '#36b8ff', clouds: '#ffffff', rock: '#a9cde3', dust: 'rgba(240,248,255,0.7)',
+    icy: true,
+    weather: { type: 'snow', n: 70 },
+    roadX: (wy) => W / 2 + Math.sin(wy / 380 + 1) * 110 + Math.sin(wy / 123) * 18,
+    paintChunk(ctx, k, rng) {
+      const w = W, h = CHUNK_H, wy0 = (k + 1) * CHUNK_H;
+      ctx.fillStyle = '#eef4f9'; ctx.fillRect(0, 0, w, h);
+      Paint.patches(ctx, rng, w, h, ['#e1ebf3', '#f8fbfe', '#d6e4ef', '#dbe8f2'], 26, 20, 60);
+      // frozen lakes with cracks
+      if (rng() < 0.6) {
+        const lx = rng() * w, ly = 40 + rng() * (h - 80), rx = 50 + rng() * 50, ry = 30 + rng() * 25;
+        ctx.fillStyle = '#c6e6f5'; ctx.beginPath(); ctx.ellipse(lx, ly, rx + 5, ry + 5, 0, 0, TAU); ctx.fill();
+        ctx.fillStyle = '#a8d8ef'; ctx.beginPath(); ctx.ellipse(lx, ly, rx, ry, 0, 0, TAU); ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.beginPath(); ctx.ellipse(lx - rx * 0.3, ly - ry * 0.35, rx * 0.4, ry * 0.2, 0, 0, TAU); ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.8)'; ctx.lineWidth = 1.2;
+        for (let i = 0; i < 4; i++) {
+          let x = lx + (rng() - 0.5) * rx, y = ly + (rng() - 0.5) * ry; ctx.beginPath(); ctx.moveTo(x, y);
+          for (let j = 0; j < 4; j++) { x += (rng() - 0.5) * 30; y += (rng() - 0.5) * 20; ctx.lineTo(x, y); }
+          ctx.stroke();
+        }
+      }
+      Paint.path(ctx, (y) => this.roadX(y), wy0, h, 44, '#cbd8e4', '#b3c3d3');
+      ctx.strokeStyle = 'rgba(120,140,165,0.35)'; ctx.lineWidth = 3;
+      for (const off of [-10, 10]) { ctx.beginPath(); for (let y = -8; y <= h + 8; y += 8) { const x = this.roadX(wy0 - y) + off; y === -8 ? ctx.moveTo(x, y) : ctx.lineTo(x, y); } ctx.stroke(); }
+      // pine trees
+      const n = 8 + Math.floor(rng() * 10);
+      for (let i = 0; i < n; i++) {
+        const x = rng() * w, y = 10 + rng() * (h - 20);
+        if (Math.abs(x - this.roadX(wy0 - y)) < 42) continue;
+        const r = 8 + rng() * 8;
+        ctx.fillStyle = 'rgba(70,100,130,0.25)'; ctx.beginPath(); ctx.ellipse(x + r * 0.6, y + r * 0.6, r, r * 0.6, 0.5, 0, TAU); ctx.fill();
+        for (const [sc, col] of [[1, '#24493a'], [0.72, '#2f5f4a'], [0.45, '#3c7459']]) {
+          ctx.fillStyle = col; ctx.beginPath();
+          for (let a = 0; a < 8; a++) { const ang = a / 8 * TAU, rr = r * sc * (a % 2 ? 0.6 : 1); a ? ctx.lineTo(x + Math.cos(ang) * rr, y + Math.sin(ang) * rr) : ctx.moveTo(x + Math.cos(ang) * rr, y + Math.sin(ang) * rr); }
+          ctx.closePath(); ctx.fill();
+        }
+        ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.beginPath(); ctx.arc(x - r * 0.25, y - r * 0.25, r * 0.3, 0, TAU); ctx.fill();
+      }
+      Paint.speckle(ctx, rng, w, h, 'rgba(140,170,200,0.25)', 50, 2);
+    },
+  },
+
+  // ======================= LEVEL 4 =======================
+  jungleRuins: {
+    name: 'Jungle Ruins',
+    enemy: { body: '#b5651d', dark: '#6e3b10', light: '#e09a58', accent: '#ffe14d', glass: '#ffe066', tread: '#2a1708' },
+    enemyAlt: { body: '#5a4a6a', dark: '#352a40', light: '#8d7aa0', accent: '#ff5a3c', glass: '#ffe066', tread: '#1d1624' },
+    boss: { body: '#8f8a78', dark: '#5a5648', light: '#bdb8a3', accent: '#3fe0a0', glass: '#3fe0a0', tread: '#2b2a23' },
+    bullet: '#ffcf3a', clouds: '#e8fff0', rock: '#7d7a6a', dust: 'rgba(110,80,40,0.5)',
+    weather: { type: 'rain', n: 55 },
+    roadX: (wy) => W / 2 + Math.sin(wy / 300) * 100 + Math.sin(wy / 107) * 24,
+    riverX: (wy) => W / 2 + Math.sin(wy / 520 + 2.4) * 170,
+    paintChunk(ctx, k, rng) {
+      const w = W, h = CHUNK_H, wy0 = (k + 1) * CHUNK_H;
+      ctx.fillStyle = '#2c5e26'; ctx.fillRect(0, 0, w, h);
+      Paint.patches(ctx, rng, w, h, ['#24521f', '#356d2d', '#2f6428', '#3f7a33'], 30, 16, 50);
+      // river
+      Paint.path(ctx, (y) => this.riverX(y), wy0, h, 54, '#3f8f8a', '#5a4a2a');
+      ctx.strokeStyle = 'rgba(180,240,230,0.25)'; ctx.lineWidth = 2;
+      for (let i = 0; i < 6; i++) { const y = rng() * h, x = this.riverX(wy0 - y) + (rng() - 0.5) * 30; ctx.beginPath(); ctx.moveTo(x - 8, y); ctx.quadraticCurveTo(x, y - 3, x + 8, y); ctx.stroke(); }
+      // mud trail
+      Paint.path(ctx, (y) => this.roadX(y), wy0, h, 38, '#7a5a35', '#5a4024');
+      // temple ruins
+      if (rng() < 0.55) {
+        const rx = 40 + rng() * (w - 80), ry = 30 + rng() * (h - 60);
+        if (Math.abs(rx - this.roadX(wy0 - ry)) > 70) {
+          for (let i = 0; i < 6; i++) {
+            const bx = rx + (rng() - 0.5) * 80, by = ry + (rng() - 0.5) * 50, bs = 12 + rng() * 14;
+            ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.fillRect(bx + 3, by + 4, bs, bs);
+            ctx.fillStyle = '#8b8b7a'; ctx.fillRect(bx, by, bs, bs);
+            ctx.fillStyle = '#a3a391'; ctx.fillRect(bx, by, bs, 3);
+            ctx.fillStyle = 'rgba(70,130,50,0.7)'; ctx.beginPath(); ctx.arc(bx + rng() * bs, by + rng() * bs, 3 + rng() * 4, 0, TAU); ctx.fill();
+          }
+          ctx.fillStyle = '#9d9d8a'; ctx.beginPath(); ctx.arc(rx, ry, 9, 0, TAU); ctx.fill();
+          ctx.strokeStyle = '#6d6d5e'; ctx.lineWidth = 2; ctx.stroke();
+        }
+      }
+      // dense trees
+      const n = 14 + Math.floor(rng() * 12);
+      for (let i = 0; i < n; i++) {
+        const x = rng() * w, y = rng() * h;
+        if (Math.abs(x - this.roadX(wy0 - y)) < 34 || Math.abs(x - this.riverX(wy0 - y)) < 36) continue;
+        Paint.tree(ctx, x, y, 8 + rng() * 12, '#173d14', '#245a1e', '#3f8a32');
+      }
+    },
+    update(g, dt, hz) {
+      // canopy clusters drift in with the ground and hide what is underneath
+      if (!hz.canopy) { hz.canopy = []; hz.nextCanopy = 0; }
+      if (g.bg.dist > hz.nextCanopy) {
+        hz.nextCanopy = g.bg.dist + U.rand(140, 260);
+        const blobs = [];
+        const cx = U.rand(40, W - 40), n = U.randi(4, 7);
+        for (let i = 0; i < n; i++) blobs.push({ dx: U.rand(-70, 70), dy: U.rand(-40, 40), r: U.rand(26, 46), s: Math.random() });
+        hz.canopy.push({ x: cx, wy: g.bg.dist + H + 80, blobs });
+      }
+      hz.canopy = hz.canopy.filter((c) => g.bg.toScreen(c.wy) < H + 140);
+    },
+    drawCanopy(ctx, g, hz) {
+      if (!hz.canopy) return;
+      const p = g.player;
+      for (const c of hz.canopy) {
+        const y = g.bg.toScreen(c.wy);
+        const near = p.mode === 'tank' && U.dist(p.x, p.y, c.x, y) < 130;
+        ctx.globalAlpha = near ? 0.4 : 0.93;
+        for (const b of c.blobs) {
+          ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ctx.arc(c.x + b.dx + 10, y + b.dy + 12, b.r, 0, TAU); ctx.fill();
+        }
+        for (const b of c.blobs) Paint.tree(ctx, c.x + b.dx, y + b.dy, b.r, '#14390f', '#1f5418', '#3c8a2c');
+      }
+      ctx.globalAlpha = 1;
+    },
+  },
+
+  // ======================= LEVEL 5 =======================
+  oceanStrike: {
+    name: 'Ocean Strike',
+    enemy: { body: '#5d6670', dark: '#343b42', light: '#8f99a3', accent: '#ff5a3c', glass: '#ffd36b', tread: '#1d2227' },
+    enemyAlt: { body: '#3d5a40', dark: '#233524', light: '#6a8a6c', accent: '#ffcc33', glass: '#ffd36b', tread: '#151f16' },
+    boss: { body: '#6b747d', dark: '#3a4047', light: '#a3adb6', accent: '#ffcc33', glass: '#7fe6ff', tread: '#1d2125' },
+    bullet: '#ffb02d', clouds: '#ffffff', rock: '#9aa3ab', dust: 'rgba(230,245,255,0.6)',
+    roadClamp: true, roadHalf: 62, water: true,
+    weather: { type: 'spray', n: 26 },
+    roadX: (wy) => W / 2 + Math.sin(wy / 380) * 95 + Math.sin(wy / 131) * 18,
+    paintChunk(ctx, k, rng) {
+      const w = W, h = CHUNK_H, wy0 = (k + 1) * CHUNK_H;
+      ctx.fillStyle = '#1f6fb0'; ctx.fillRect(0, 0, w, h);
+      Paint.patches(ctx, rng, w, h, ['#2a86c8', '#195f99', '#2478ba', '#1a6aa8'], 24, 30, 70);
+      ctx.strokeStyle = 'rgba(255,255,255,0.18)'; ctx.lineWidth = 2;
+      for (let i = 0; i < 22; i++) { const x = rng() * w, y = rng() * h, l = 8 + rng() * 14; ctx.beginPath(); ctx.moveTo(x - l, y); ctx.quadraticCurveTo(x, y - 4, x + l, y); ctx.stroke(); }
+      // islands
+      if (rng() < 0.35) {
+        const ix = rng() < 0.5 ? 50 + rng() * 40 : w - 90 + rng() * 40, iy = 50 + rng() * (h - 100), ir = 26 + rng() * 18;
+        ctx.fillStyle = '#5fb3d9'; ctx.beginPath(); ctx.ellipse(ix, iy, ir + 12, ir * 0.8 + 10, 0, 0, TAU); ctx.fill();
+        ctx.fillStyle = '#ecd49b'; ctx.beginPath(); ctx.ellipse(ix, iy, ir, ir * 0.8, 0, 0, TAU); ctx.fill();
+        ctx.fillStyle = '#5c9a3c'; ctx.beginPath(); ctx.ellipse(ix - 3, iy - 2, ir * 0.6, ir * 0.45, 0, 0, TAU); ctx.fill();
+        for (let i = 0; i < 3; i++) {
+          const px = ix + (rng() - 0.5) * ir, py = iy + (rng() - 0.5) * ir * 0.6;
+          ctx.strokeStyle = '#2f6b26'; ctx.lineWidth = 3;
+          for (let j = 0; j < 5; j++) { const a = j / 5 * TAU; ctx.beginPath(); ctx.moveTo(px, py); ctx.quadraticCurveTo(px + Math.cos(a) * 8, py + Math.sin(a) * 8 - 3, px + Math.cos(a) * 13, py + Math.sin(a) * 13); ctx.stroke(); }
+        }
+      }
+      // causeway with pylons, kerbs and lane markings
+      const half = this.roadHalf;
+      const rx = (y) => this.roadX(wy0 - y);
+      ctx.fillStyle = 'rgba(0,30,60,0.35)';
+      for (let y = 0; y < h; y += 32) { ctx.fillRect(rx(y) - half - 12, y, 10, 12); ctx.fillRect(rx(y) + half + 2, y, 10, 12); }
+      Paint.path(ctx, (yy) => this.roadX(yy), wy0, h, half * 2 + 10, '#8b939b', '#5f6870');
+      ctx.strokeStyle = '#b5bdc4'; ctx.lineWidth = 3;
+      for (const side of [-1, 1]) { ctx.beginPath(); for (let y = -8; y <= h + 8; y += 8) { const x = rx(y) + side * (half - 2); y === -8 ? ctx.moveTo(x, y) : ctx.lineTo(x, y); } ctx.stroke(); }
+      ctx.fillStyle = '#f2c94c';
+      for (let y = (wy0 % 40); y < h; y += 40) ctx.fillRect(rx(y) - 2, y, 4, 18);
+      ctx.fillStyle = '#e0e4e8';
+      for (let y = 0; y < h; y += 16) { ctx.fillRect(rx(y) - half + 2, y, 3, 3); ctx.fillRect(rx(y) + half - 5, y, 3, 3); }
+    },
+    drawGround(ctx, g) {
+      // twinkling glints on the water
+      const d = g.bg.dist, t = g.time;
+      ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 1.5;
+      for (let i = 0; i < 36; i++) {
+        const x = (i * 137.5 + Math.sin(t * 0.5 + i) * 10) % W;
+        const y = ((i * 211 + d) % (H + 40)) - 20;
+        if (Math.abs(x - this.roadX(d + H - y)) < this.roadHalf + 6) continue;
+        const a = 0.5 + 0.5 * Math.sin(t * 3 + i * 1.7);
+        if (a < 0.4) continue;
+        ctx.globalAlpha = a; ctx.beginPath(); ctx.moveTo(x - 5, y); ctx.quadraticCurveTo(x, y - 3, x + 5, y); ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    },
+  },
 };
 
 // ---------- scrolling background ----------
