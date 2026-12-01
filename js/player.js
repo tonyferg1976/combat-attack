@@ -137,12 +137,8 @@ class Player {
       if (this.rollT > 0) this.bank = Math.sin((1 - this.rollT / 0.7) * TAU);
       // auto bombs on ground targets under the reticle
       if (this.bombT <= 0) {
-        const rx = this.x, ry = this.y - 150;
-        for (const e of g.enemies) {
-          if (e.layer === 'ground' && !e.dead && Math.abs(e.x - rx) < 34 + e.r && Math.abs(e.y - ry) < 60 + e.r) {
-            Weapons.dropBomb(g, this); this.bombT = 0.45; break;
-          }
-        }
+        const t = this.pickBombTarget();
+        if (t) { Weapons.dropBomb(g, this, t); this.bombT = Math.max(0.24, 0.4 - this.wlvl * 0.03) * (this.rapidT > 0 ? 0.7 : 1); }
       }
     }
 
@@ -169,6 +165,24 @@ class Player {
     const cur = this.target;
     if (cur && ok(cur) && this.g.enemies.includes(cur) && best !== cur && score(cur) < bs + 90) best = cur;
     this.target = best;
+    return best;
+  }
+
+  // Ground target for the plane's guided bombs: something inside the drop zone ahead
+  // that isn't already going to be destroyed by bombs in the air.
+  pickBombTarget() {
+    let best = null, bs = Infinity;
+    const dmg = Weapons.bombDamage(this);
+    for (const e of this.g.enemies) {
+      if (e.dead || e.invuln) continue;
+      const ground = e.layer === 'ground' || (e.part && e.bossRef && e.bossRef.def.ground);
+      if (!ground) continue;
+      const dx = Math.abs(e.x - this.x), dy = this.y - e.y;
+      if (dx > 46 + e.r || dy < 40 || dy > 320) continue;
+      if ((e._incoming || 0) * dmg >= e.hp) continue;
+      const s = dx + Math.abs(dy - 150) * 0.3 + (e._incoming || 0) * 60 + (e.obstacle ? 120 : 0);
+      if (s < bs) { bs = s; best = e; }
+    }
     return best;
   }
 

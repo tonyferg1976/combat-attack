@@ -135,9 +135,13 @@ const Weapons = {
     return 0.2;
   },
 
-  // plane bombs: dropped on the reticle ahead, damage ground units only
-  dropBomb(g, p) {
-    g.addBullet({ x: p.x, y: p.y - 8, tx: p.x, ty: p.y - 150, kind: 'bomb', owner: 'player', layer: 'ground', r: 4, dmg: 0, life: 0.55, max: 0.55, vx: 0, vy: 0, sx: p.x, sy: p.y - 8, color: '#333' });
+  // plane bombs: guided onto a locked ground target, damage ground units only
+  bombDamage(p) { return (5 + p.wlvl * 0.8) * (1 + (p.dmgBonus || 0)); },
+  dropBomb(g, p, target) {
+    const tx = target ? target.x : p.x, ty = target ? target.y : p.y - 150;
+    const flight = target ? U.clamp((p.y - ty) / 520, 0.28, 0.55) : 0.5;
+    if (target) target._incoming = (target._incoming || 0) + 1;
+    g.addBullet({ x: p.x, y: p.y - 8, tx, ty, target, kind: 'bomb', owner: 'player', layer: 'ground', r: 4, dmg: 0, life: flight, vx: 0, vy: 0, sx: p.x, sy: p.y - 8, color: '#333' });
     Sound.play('bombDrop');
   },
 

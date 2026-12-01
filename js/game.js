@@ -436,14 +436,19 @@ class Game {
       const b = this.bullets[i];
       b.life -= dt; b.age += dt;
       if (b.kind === 'bomb') {
-        const k = 1 - b.life / b.max;
-        b.x = U.lerp(b.sx, b.tx, k); b.y = U.lerp(b.sy, b.ty, k) + this.scrollSpeed * b.age * 0.3;
+        // guided: follow the locked target; otherwise the impact point drifts with the ground
+        if (b.target && !b.target.dead) { b.tx = b.target.x; b.ty = b.target.y; }
+        else b.ty += this.scrollSpeed * dt;
+        const k = U.easeInOut(Math.min(1, 1 - b.life / b.max));
+        b.x = U.lerp(b.sx, b.tx, k); b.y = U.lerp(b.sy, b.ty, k);
         if (b.life <= 0) {
           this.bullets.splice(i, 1);
+          if (b.target) b.target._incoming = Math.max(0, (b.target._incoming || 1) - 1);
           FX.explosion(b.x, b.y, 0.9); Sound.play('bombHit'); FX.addShake(2);
+          const dmg = Weapons.bombDamage(this.player);
           for (const e of this.enemies) {
             if (e.dead || (e.layer !== 'ground' && !(e.part && e.bossRef.def.ground))) continue;
-            if (U.dist2(e.x, e.y, b.x, b.y) < (44 + e.r) ** 2) this.damageEnemy(e, (4 + this.player.wlvl * 0.6) * (1 + (this.player.dmgBonus || 0)), b.x, b.y);
+            if (U.dist2(e.x, e.y, b.x, b.y) < (48 + e.r) ** 2) this.damageEnemy(e, e === b.target ? dmg : dmg * 0.6, b.x, b.y);
           }
         }
         continue;
@@ -617,6 +622,16 @@ class Game {
     for (const e of this.enemies) if (!e.part && e.layer === 'ground') ETYPES[e.type].draw(ctx, e, this);
     if (this.boss && this.boss.def.ground) this.boss.draw(ctx);
     for (const b of this.ebullets) if (b.kind === 'mine') Weapons.drawBullet(ctx, b);
+    if (p.mode === 'plane') {
+      ctx.strokeStyle = `rgba(255,70,50,${0.6 + 0.4 * Math.sin(this.time * 20)})`; ctx.lineWidth = 2;
+      for (const e of this.enemies) {
+        if (!e._incoming || e.dead) continue;
+        const r = e.r + 6, c = 6;
+        for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+          ctx.beginPath(); ctx.moveTo(e.x + sx * r, e.y + sy * (r - c)); ctx.lineTo(e.x + sx * r, e.y + sy * r); ctx.lineTo(e.x + sx * (r - c), e.y + sy * r); ctx.stroke();
+        }
+      }
+    }
     for (const b of this.bullets) if (b.kind === 'bomb') Weapons.drawBullet(ctx, b);
     if (p.mode === 'tank' || (p.transform && p.transform.to === 'plane' && !p.transform.swapped)) p.draw(ctx);
     // air layer
