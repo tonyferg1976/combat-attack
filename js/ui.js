@@ -18,6 +18,23 @@ const UI = {
     Draw.rrect(ctx, x, y, w, h, o.r || 12); ctx.fill();
     ctx.strokeStyle = o.stroke || 'rgba(125,249,255,0.35)'; ctx.lineWidth = 2; ctx.stroke();
   },
+  // speaker icon button (struck through when muted)
+  speaker(ctx, x, y, r, muted) {
+    ctx.fillStyle = 'rgba(255,255,255,0.18)'; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill();
+    const s = r / 13;
+    ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
+    ctx.fillStyle = '#fff';
+    ctx.beginPath(); ctx.moveTo(-7, -3); ctx.lineTo(-3, -3); ctx.lineTo(2, -7); ctx.lineTo(2, 7); ctx.lineTo(-3, 3); ctx.lineTo(-7, 3); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.6; ctx.lineCap = 'round';
+    if (muted) {
+      ctx.strokeStyle = '#ff5a3c'; ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.moveTo(4, -4); ctx.lineTo(10, 4); ctx.moveTo(10, -4); ctx.lineTo(4, 4); ctx.stroke();
+    } else {
+      ctx.beginPath(); ctx.arc(3, 0, 4, -0.9, 0.9); ctx.stroke();
+      ctx.beginPath(); ctx.arc(3, 0, 7.5, -0.9, 0.9); ctx.stroke();
+    }
+    ctx.restore();
+  },
   logo(ctx, x, y, t) {
     ctx.save(); ctx.translate(x, y);
     const wob = Math.sin(t * 2) * 2;
@@ -106,12 +123,15 @@ const HUD = {
     Draw.coin(ctx, 148, 17, g.time);
     UI.text(ctx, U.fmt(g.runCoins), 160, 17, 16, '#ffd23f', 'left');
     // lives
-    for (let i = 0; i < Math.min(5, Math.max(0, p.lives)); i++) {
-      ctx.save(); ctx.translate(W - 120 + i * 18, 17); ctx.scale(0.42, 0.42);
+    const shown = p.lives > 4 ? 1 : Math.max(0, p.lives);
+    for (let i = 0; i < shown; i++) {
+      ctx.save(); ctx.translate(W - 150 + i * 18, 17); ctx.scale(0.42, 0.42);
       Draw.plane(ctx, 0, 0, paintOf('plane'), { shadow: false, thrust: false });
       ctx.restore();
     }
-    if (p.lives > 5) UI.text(ctx, `x${p.lives}`, W - 22, 17, 13, '#fff', 'center');
+    if (p.lives > 4) UI.text(ctx, `x${p.lives}`, W - 138, 17, 13, '#fff', 'left');
+    // sound button
+    UI.speaker(ctx, g.muteBtn.x, g.muteBtn.y, 13, Save.data.settings.muted);
     // pause button
     const pb = g.pauseBtn;
     ctx.fillStyle = 'rgba(255,255,255,0.18)'; ctx.beginPath(); ctx.arc(pb.x, pb.y, 13, 0, TAU); ctx.fill();
