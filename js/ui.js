@@ -144,6 +144,8 @@ const HUD = {
       if (g.section.switchAt) { const sx = W * g.section.switchAt / g.section.length; ctx.fillStyle = '#ffd23f'; ctx.fillRect(sx - 2, 33, 4, 6); }
       ctx.fillStyle = '#ff5a3c'; ctx.fillRect(W - 4, 33, 4, 6);
     }
+    // where am I?
+    if (g.level && !(g.boss && g.boss.state !== 'done')) UI.text(ctx, `LEVEL ${g.level.id} · SECTION ${g.sectionIdx + 1}`, 10, 50, 11, 'rgba(255,255,255,0.75)', 'left', { strokeW: 3 });
     // boss bar
     if (g.boss && g.boss.state !== 'done') {
       const b = g.boss;

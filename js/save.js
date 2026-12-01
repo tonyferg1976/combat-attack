@@ -16,7 +16,7 @@ const Save = (() => {
     loadout: 'basic',
     checkpoint: null,          // {level, section, score, weapon, wlvl, lives, bombs, shield}
     totals: { kills: 0, bosses: 0, coinsEarned: 0, playTime: 0, levelsCleared: 0 },
-    settings: { music: 0.6, sfx: 0.8, autoFire: true, difficulty: 1, shake: true, muted: false },
+    settings: { music: 0.6, sfx: 0.8, autoFire: true, difficulty: 1, shake: true, muted: false, flashes: true, touchScheme: 'drag', dragSpeed: 1, vibrate: true },
   });
   let data = defaults();
 

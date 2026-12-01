@@ -16,7 +16,8 @@ class Game {
     this.pauseBtn = { x: W - 20, y: 17, r: 14 };
     this.muteBtn = { x: W - 52, y: 17, r: 14 };      // in-game HUD
     this.menuMuteBtn = { x: 30, y: H - 30, r: 20 };  // on every menu screen
-    this.touchBtns = [{ id: 'bomb', x: W - 46, y: H - 50, r: 30 }, { id: 'special', x: W - 112, y: H - 40, r: 26 }];
+    this.touchBtns = [{ id: 'bomb', x: W - 50, y: H - 74, r: 36 }, { id: 'special', x: W - 128, y: H - 52, r: 31 }];
+    this.shopBtn = { x: W / 2, y: H * 0.64, w: 200, h: 48 };
     this.params = new URLSearchParams(location.search);
     this.titleBg = new Background(THEMES.greenValley, 3, 1);
     this.banners = [];
@@ -42,7 +43,7 @@ class Game {
 
   // ======================= SCREENS =======================
   goTitle() {
-    this.state = 'title';
+    this.state = 'title'; this.banners = [];
     Input.setButtons([]);
     Sound.playMusic(SONGS.title, 'title');
     const cp = Save.data.checkpoint;
@@ -74,7 +75,7 @@ class Game {
   goSettings(from) {
     const prevState = this.state;
     this.settingsFrom = from;
-    this.state = 'settings';
+    this.state = 'settings'; this.banners = [];
     const s = Save.data.settings;
     const apply = () => { Sound.setVolumes(s.music, s.sfx); Save.write(); };
     const pct = (v) => `${Math.round(v * 10)}`;
@@ -85,18 +86,44 @@ class Game {
       { label: () => `AUTO-FIRE  ${s.autoFire ? 'ON' : 'OFF'}`, adjust: () => { s.autoFire = !s.autoFire; apply(); } },
       { label: () => `DIFFICULTY  ${DIFFS[s.difficulty].name}`, adjust: (d) => { s.difficulty = (s.difficulty + d + 3) % 3; apply(); }, disabled: from === 'pause' },
       { label: () => `SCREEN SHAKE  ${s.shake ? 'ON' : 'OFF'}`, adjust: () => { s.shake = !s.shake; apply(); } },
+      { label: () => `FLASH EFFECTS  ${s.flashes ? 'ON' : 'OFF'}`, adjust: () => { s.flashes = !s.flashes; apply(); } },
+      { label: 'CONTROLS  ›', action: () => this.goControls(from, prevState) },
       { label: () => this.resetArm ? 'TAP AGAIN TO ERASE ALL' : 'RESET PROGRESS', disabled: from === 'pause', action: () => {
         if (!this.resetArm) { this.resetArm = true; setTimeout(() => { this.resetArm = false; }, 3000); return; }
         this.resetArm = false; Save.reset(); this.banner('PROGRESS RESET', '#ff5a3c', 1.4, '', 24);
       } },
       { label: 'BACK', action: () => this.leaveSettings(prevState) },
-    ], { y: 170, h: 44, w: 320, gap: 8, onBack: () => this.leaveSettings(prevState) });
+    ], { y: 140, h: 42, w: 320, gap: 7, onBack: () => this.leaveSettings(prevState) });
   }
+  goControls(from, prevState) {
+    this.state = 'settings'; this.settingsPage = 'controls';
+    const s = Save.data.settings;
+    const back = () => { this.settingsPage = null; this.state = prevState; this.goSettings(from); };
+    const fsOn = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+    this.menu = new Menu([
+      { label: () => `TOUCH MOVE  ${s.touchScheme === 'stick' ? 'JOYSTICK' : 'DRAG'}`, adjust: () => { s.touchScheme = s.touchScheme === 'stick' ? 'drag' : 'stick'; Save.write(); } },
+      { label: () => `DRAG SPEED  ${s.dragSpeed.toFixed(2)}x`, adjust: (d) => { s.dragSpeed = U.clamp(Math.round((s.dragSpeed + d * 0.25) * 4) / 4, 0.5, 2); Save.write(); } },
+      { label: () => `VIBRATION  ${s.vibrate ? 'ON' : 'OFF'}`, adjust: () => { s.vibrate = !s.vibrate; Save.write(); if (s.vibrate) Input.vibrate(60); } },
+      { label: () => `FULLSCREEN  ${fsOn() ? 'ON' : 'OFF'}`, action: () => this.toggleFullscreen() },
+      { label: 'BACK', action: back },
+    ], { y: 220, h: 46, w: 320, gap: 9, onBack: back });
+  }
+  toggleFullscreen() {
+    const el = document.documentElement, d = document;
+    try {
+      if (d.fullscreenElement || d.webkitFullscreenElement) (d.exitFullscreen || d.webkitExitFullscreen).call(d);
+      else if (el.requestFullscreen) el.requestFullscreen().catch(() => this.fsUnsupported());
+      else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+      else this.fsUnsupported();
+    } catch (e) { this.fsUnsupported(); }
+  }
+  fsUnsupported() { this.banner('FULLSCREEN NOT AVAILABLE', '#ffd23f', 2.2, 'tip: use Share → Add to Home Screen', 20); }
   leaveSettings() {
+    this.settingsPage = null;
     if (this.settingsFrom === 'pause') { this.state = 'play'; this.pause(); } else this.goTitle();
   }
   goShop(onExit) {
-    this.state = 'shop';
+    this.state = 'shop'; this.banners = [];
     Input.setButtons([]); Input.takeTaps();
     this.shop = new Shop(this, () => { this.shop = null; onExit(); });
   }
@@ -145,6 +172,7 @@ class Game {
     this.scrollSpeed = 60;
     this.state = 'play';
     Input.setButtons(this.touchBtns); Input.takeTaps();
+    this.hintT = Save.data.seenTouchHint ? 0 : 7;
     this.startSection(secIdx, true);
   }
   startSection(i, first) {
@@ -174,6 +202,7 @@ class Game {
     t.playTime += this.stats.time - (this.stats.committedTime || 0); this.stats.committedTime = this.stats.time;
   }
   onBossDefeated(b) {
+    Input.vibrate([60, 40, 60, 40, 200]);
     Save.data.totals.bosses++;
     this.commitTotals();
     this.phase = 'clear'; this.phaseT = 0;
@@ -293,7 +322,8 @@ class Game {
   aimShot(e, spd, o) { return this.enemyShot(e.x, e.y, U.angle(e.x, e.y, this.player.x, this.player.y), spd, o); }
   spawnCoin(x, y, value = 1) {
     const a = Math.random() * TAU, s = U.rand(30, 140);
-    this.coins.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 40, value, t: Math.random() * 3, life: 12 });
+    const mul = this.level ? 1 + Math.floor((this.level.id - 1) / 3) : 1;
+    this.coins.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 40, value: value * mul, big: value > 1, t: Math.random() * 3, life: 12 });
   }
   spawnPickup(x, y, type) {
     this.pickups.push({ x, y, type, t: 0, vy: -60, life: 14 });
@@ -328,7 +358,7 @@ class Game {
     if (e.part && e.bossRef) e.bossRef.onPart && e.bossRef.onPart(e);
   }
   smartBomb() {
-    Sound.play('smartBomb'); FX.doFlash(1, '#fff'); FX.addShake(16);
+    Sound.play('smartBomb'); Input.vibrate(70); FX.doFlash(1, '#fff'); FX.addShake(16);
     FX.ring(this.player.x, this.player.y, '#fff', 900, 0.6, 8);
     for (const e of this.enemies) {
       if (e.dead || e.y < -20 || e.y > H + 20) continue;
@@ -389,10 +419,13 @@ class Game {
     if (this.state !== 'play') return;
 
     // ---- pause ----
+    const otherTaps = [];
     for (const tp of Input.takeTaps()) {
       if (U.dist2(tp.x, tp.y, this.pauseBtn.x, this.pauseBtn.y) < 22 * 22) { this.pause(); return; }
       if (U.dist2(tp.x, tp.y, this.muteBtn.x, this.muteBtn.y) < 20 * 20) this.toggleMute();
+      else otherTaps.push(tp);
     }
+    if (this.phase === 'clear') Input.putTaps(otherTaps);
     if (Input.pressed('pause') || Input.pressed('blur')) { this.pause(); return; }
     if (Input.pressed('mute')) this.toggleMute();
 
@@ -441,8 +474,19 @@ class Game {
         break;
       case 'boss':
         break;
-      case 'clear':
-        if (this.phaseT > 4) {
+      case 'clear': {
+        const canShop = this.sectionIdx + 1 < this.level.sections.length && this.phaseT > 1;
+        if (canShop) {
+          let go = Input.pressed('confirm') && !Input.held('fire');
+          for (const tp of Input.takeTaps()) { const sb = this.shopBtn; if (Math.abs(tp.x - sb.x) < sb.w / 2 && Math.abs(tp.y - sb.y) < sb.h / 2) go = true; }
+          if (go) {
+            this.saveCheckpoint(this.levelIdx, this.sectionIdx + 1);
+            const next = this.sectionIdx + 1;
+            this.goShop(() => { this.player.applyUpgrades(); this.state = 'play'; Input.setButtons(this.touchBtns); Input.takeTaps(); this.startSection(next); });
+            return;
+          }
+        }
+        if (this.phaseT > (canShop ? 5 : 4)) {
           if (this.sectionIdx + 1 < this.level.sections.length) {
             this.saveCheckpoint(this.levelIdx, this.sectionIdx + 1);
             this.startSection(this.sectionIdx + 1);
@@ -450,6 +494,7 @@ class Game {
           return;
         }
         break;
+      }
     }
     if (this.boss) { this.boss.update(dt); if (this.boss.state === 'done' && this.phase !== 'clear') this.boss = null; }
 
@@ -728,7 +773,7 @@ class Game {
     this.bg.drawLowClouds(ctx);
     for (const e of this.enemies) if (!e.part && e.layer === 'air') ETYPES[e.type].draw(ctx, e, this);
     if (this.boss && !this.boss.def.ground) this.boss.draw(ctx);
-    for (const c of this.coins) Draw.coin(ctx, c.x, c.y, c.t, c.value > 1);
+    for (const c of this.coins) Draw.coin(ctx, c.x, c.y, c.t, c.big);
     for (const k of this.pickups) {
       if (k.life < 3 && Math.floor(k.life * 8) % 2) continue;
       Draw.pod(ctx, k.x, k.y, PICKUPS[k.type].label[0] === '1' ? '1UP' : k.type, PICKUPS[k.type].color, k.t);
@@ -747,6 +792,46 @@ class Game {
       ctx.fillStyle = `rgba(255,0,0,${a})`; ctx.fillRect(0, 0, W, H);
     }
     HUD.draw(ctx, this);
+    this.drawTouchExtras(ctx);
+  }
+  drawTouchExtras(ctx) {
+    // floating joystick
+    const st = Input.stick;
+    if (st) {
+      ctx.fillStyle = 'rgba(255,255,255,0.10)'; ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(st.ax, st.ay, Input.STICK_R, 0, TAU); ctx.fill(); ctx.stroke();
+      const dx = st.x - st.ax, dy = st.y - st.ay, d = Math.hypot(dx, dy), k = d > Input.STICK_R ? Input.STICK_R / d : 1;
+      ctx.fillStyle = 'rgba(125,249,255,0.55)'; ctx.beginPath(); ctx.arc(st.ax + dx * k, st.ay + dy * k, 20, 0, TAU); ctx.fill();
+    }
+    // between-section shop button
+    if (this.phase === 'clear' && this.phaseT > 1 && this.sectionIdx + 1 < this.level.sections.length) {
+      const sb = this.shopBtn, pulse = 1 + Math.sin(this.time * 5) * 0.03;
+      ctx.save(); ctx.translate(sb.x, sb.y); ctx.scale(pulse, pulse);
+      ctx.fillStyle = '#ffd23f'; Draw.rrect(ctx, -sb.w / 2, -sb.h / 2, sb.w, sb.h, 12); ctx.fill();
+      ctx.strokeStyle = '#fff6c2'; ctx.lineWidth = 2; ctx.stroke();
+      UI.text(ctx, 'VISIT SHOP', 0, -4, 19, '#2a1600', 'center', { stroke: false });
+      UI.text(ctx, Input.touchMode ? 'tap before the next section' : 'press ENTER', 0, 14, 10, '#5a3a00', 'center', { stroke: false });
+      ctx.restore();
+    }
+    // first-time controls hint
+    if (this.hintT > 0 && (this.phase === 'intro' || this.phase === 'waves')) {
+      this.hintT -= 1 / 60;
+      if (this.hintT <= 0) { Save.data.seenTouchHint = true; Save.write(); }
+      const a = Math.min(1, this.hintT);
+      ctx.globalAlpha = a;
+      UI.panel(ctx, 40, H - 250, W - 80, 104, { r: 14, fill: 'rgba(0,0,0,0.7)' });
+      const touch = Input.touchMode;
+      const lines = touch
+        ? [Save.data.settings.touchScheme === 'stick' ? 'Touch & hold anywhere for a joystick' : 'Drag anywhere to move', 'Firing is automatic', 'BOMB clears the screen · POUND/ROLL is your special']
+        : ['Arrows / WASD to move', 'Firing is automatic · B = smart bomb', 'SHIFT = special · P = pause'];
+      lines.forEach((l, i) => UI.text(ctx, l, W / 2, H - 226 + i * 26, i ? 13 : 16, i ? '#dfe' : '#7df9ff', 'center', { stroke: false }));
+      if (touch) {
+        const hx = W / 2 + Math.sin(this.time * 2.5) * 60;
+        ctx.fillStyle = 'rgba(255,255,255,0.8)'; ctx.beginPath(); ctx.arc(hx, H - 300, 12, 0, TAU); ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(hx, H - 300, 20, 0, TAU); ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    }
   }
 
   updateWeather(dt) {
@@ -871,12 +956,16 @@ class Game {
       UI.text(ctx, `HIGH SCORE ${U.fmt(Save.data.highScore)}`, W / 2, H - 52, 14, '#ffd23f');
       Draw.coin(ctx, W / 2 - 40, H - 28, t);
       UI.text(ctx, U.fmt(Save.data.coins), W / 2 - 28, H - 28, 14, '#ffd23f', 'left');
-      UI.text(ctx, 'v0.4 · Phase 4', W - 8, H - 10, 10, 'rgba(255,255,255,0.5)', 'right', { stroke: false });
+      UI.text(ctx, 'v1.0', W - 8, H - 10, 10, 'rgba(255,255,255,0.5)', 'right', { stroke: false });
     } else if (this.state === 'levels') {
       UI.text(ctx, 'SELECT LEVEL', W / 2, 50, 30, '#ffd23f');
       this.menu.draw(ctx, t);
     } else if (this.state === 'settings') {
-      UI.text(ctx, 'SETTINGS', W / 2, 120, 34, '#7df9ff');
+      UI.text(ctx, this.settingsPage === 'controls' ? 'CONTROLS' : 'SETTINGS', W / 2, this.settingsPage === 'controls' ? 150 : 90, 34, '#7df9ff');
+      if (this.settingsPage === 'controls') {
+        UI.text(ctx, 'DRAG: your vehicle follows your finger.', W / 2, H - 170, 13, '#9ab', 'center', { stroke: false, weight: 'normal' });
+        UI.text(ctx, 'JOYSTICK: a thumb-stick appears where you touch.', W / 2, H - 150, 13, '#9ab', 'center', { stroke: false, weight: 'normal' });
+      }
       this.menu.draw(ctx, t);
       UI.text(ctx, 'M = mute anytime', W / 2, H - 40, 12, '#9ab');
     } else if (this.state === 'howto') {
