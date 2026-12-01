@@ -202,6 +202,53 @@ const Draw = {
     ctx.restore();
   },
 
+  buggy(ctx, x, y, c, o = {}) {
+    const p = this.pal(c, o.flash);
+    ctx.save(); ctx.translate(x, y); ctx.rotate(o.rot || 0);
+    this.shadow(ctx, 3, 3, 11, 15, 0.3);
+    ctx.fillStyle = '#1a1a1a';
+    for (const [wx, wy] of [[-10, -9], [10, -9], [-10, 9], [10, 9]]) { this.rrect(ctx, wx - 3, wy - 5, 6, 10, 2); ctx.fill(); }
+    ctx.fillStyle = p.dark; this.rrect(ctx, -8, -13, 16, 27, 5); ctx.fill();
+    ctx.fillStyle = p.body; this.rrect(ctx, -7, -11, 14, 22, 4); ctx.fill();
+    ctx.strokeStyle = o.flash ? '#fff' : '#222'; ctx.lineWidth = 2;
+    ctx.strokeRect(-6, -4, 12, 9);
+    ctx.fillStyle = p.accent; ctx.beginPath(); ctx.arc(0, 0, 3, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#222'; ctx.fillRect(-1, 4, 2, 9);
+    ctx.restore();
+  },
+  boat(ctx, x, y, c, o = {}) {
+    const p = this.pal(c, o.flash);
+    ctx.save(); ctx.translate(x, y);
+    // wake
+    ctx.strokeStyle = 'rgba(255,255,255,0.45)'; ctx.lineWidth = 2;
+    for (let i = 1; i <= 3; i++) { ctx.beginPath(); ctx.moveTo(-8 - i * 5, -18 - i * 8); ctx.lineTo(0, -16); ctx.lineTo(8 + i * 5, -18 - i * 8); ctx.stroke(); }
+    ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ctx.ellipse(4, 4, 13, 22, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = p.dark;
+    ctx.beginPath(); ctx.moveTo(0, 24); ctx.lineTo(12, 8); ctx.lineTo(11, -18); ctx.lineTo(-11, -18); ctx.lineTo(-12, 8); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = p.body;
+    ctx.beginPath(); ctx.moveTo(0, 21); ctx.lineTo(10, 7); ctx.lineTo(9, -16); ctx.lineTo(-9, -16); ctx.lineTo(-10, 7); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = p.light; this.rrect(ctx, -6, -12, 12, 10, 3); ctx.fill();
+    ctx.fillStyle = p.glass || '#9be7ff'; ctx.fillRect(-5, -4, 10, 2);
+    ctx.rotate((o.aim || Math.PI / 2) - Math.PI / 2);
+    ctx.fillStyle = '#222'; ctx.fillRect(-2, 0, 4, 14);
+    ctx.fillStyle = p.accent; ctx.beginPath(); ctx.arc(0, 0, 5, 0, TAU); ctx.fill();
+    ctx.restore();
+  },
+  mortar(ctx, x, y, c, o = {}) {
+    const p = this.pal(c, o.flash);
+    ctx.save(); ctx.translate(x, y);
+    ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.beginPath(); ctx.arc(3, 4, 16, 0, TAU); ctx.fill();
+    // sandbag ring
+    ctx.fillStyle = o.flash ? '#fff' : '#b59a6a';
+    for (let i = 0; i < 10; i++) { const a = i / 10 * TAU; ctx.beginPath(); ctx.ellipse(Math.cos(a) * 13, Math.sin(a) * 13, 5, 4, a, 0, TAU); ctx.fill(); }
+    ctx.fillStyle = p.dark; ctx.beginPath(); ctx.arc(0, 0, 9, 0, TAU); ctx.fill();
+    const s = 1 + o.recoil * 0.25;
+    ctx.fillStyle = '#2a2a2a'; ctx.beginPath(); ctx.arc(0, 0, 6 * s, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#000'; ctx.beginPath(); ctx.arc(0, 0, 3.5 * s, 0, TAU); ctx.fill();
+    ctx.fillStyle = p.accent; ctx.fillRect(-9, -2, 3, 4);
+    ctx.restore();
+  },
+
   // supply pod pickup
   pod(ctx, x, y, letter, color, t) {
     ctx.save(); ctx.translate(x, y);

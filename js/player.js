@@ -52,7 +52,7 @@ class Player {
     this.mode = m;
     this.r = m === 'tank' ? 15 : 9;
   }
-  get speed() { return (this.mode === 'tank' ? 175 : 265) * this.speedMul * (this.rollT > 0 ? 1.4 : 1); }
+  get speed() { return (this.mode === 'tank' ? 175 : 265) * this.speedMul * (this.rollT > 0 ? 1.4 : 1) * (this.slowT > 0 ? 0.55 : 1); }
   get specialMax() { return (this.mode === 'tank' ? 8 : 3.5) * this.specialCdMul; }
   get vulnerable() { return !this.dead && this.invuln <= 0 && this.rollT <= 0 && !this.transform; }
   get magnet() { return this.magnetT > 0 ? 260 : this.magnetBase; }
@@ -82,6 +82,7 @@ class Player {
     this.rollT = Math.max(0, this.rollT - dt);
     this.recoil = Math.max(0, this.recoil - dt * 30);
     this.hitFlash = Math.max(0, this.hitFlash - dt);
+    this.slowT = Math.max(0, (this.slowT || 0) - dt);
     this.bombT = Math.max(0, this.bombT - dt);
 
     // transform animation
@@ -103,15 +104,33 @@ class Player {
     const drag = Input.consumeDrag();
     const sp = this.speed;
     let mx = ax.x * sp * dt, my = ax.y * sp * dt;
+    const icy = this.mode === 'tank' && g.theme.icy;
     if (drag.x || drag.y) {
       const lim = sp * 2.4 * dt;
-      mx += U.clamp(drag.x * 1.25, -lim, lim); my += U.clamp(drag.y * 1.25, -lim, lim);
+      const dx = U.clamp(drag.x * 1.25, -lim, lim), dy = U.clamp(drag.y * 1.25, -lim, lim);
+      if (icy) { mx += dx * 0.5; my += dy * 0.5; this.ivx = (this.ivx || 0) + dx * 0.5 / dt * 0.12; this.ivy = (this.ivy || 0) + dy * 0.5 / dt * 0.12; }
+      else { mx += dx; my += dy; }
     }
+    if (icy) {
+      // ice: the tank keeps sliding and takes a moment to grip
+      const k = Math.min(1, dt * 2.2);
+      this.ivx = U.lerp(this.ivx || 0, ax.x * sp, k); this.ivy = U.lerp(this.ivy || 0, ax.y * sp, k);
+      mx = mx - ax.x * sp * dt + this.ivx * dt; my = my - ax.y * sp * dt + this.ivy * dt;
+      if (Math.hypot(this.ivx, this.ivy) > 60 && Math.random() < 0.4) FX.spark(this.x + U.rand(-12, 12), this.y + 18, '#e8f6ff', 1, 40, 0.4, 2);
+    } else { this.ivx = 0; this.ivy = 0; }
     const ox = this.x, oy = this.y;
     this.x = U.clamp(this.x + mx, 18, W - 18);
     const minY = this.mode === 'tank' ? H * 0.38 : H * 0.2;
     this.y = U.clamp(this.y + my, minY, H - 28);
     if (this.mode === 'tank') g.resolveObstacles(this);
+    if (this.mode === 'tank' && g.theme.roadClamp) {
+      // causeway: water either side pushes the tank back
+      const rx = g.theme.roadX(g.bg.dist + (H - this.y)), half = g.theme.roadHalf - 16;
+      if (Math.abs(this.x - rx) > half) {
+        this.x = rx + Math.sign(this.x - rx) * half; this.ivx = 0;
+        if (Math.random() < 0.5) FX.spark(this.x + Math.sign(this.x - rx) * 14, this.y, '#cfefff', 2, 90, 0.4, 2);
+      }
+    }
     this.vx = (this.x - ox) / Math.max(dt, 1e-4); this.vy = (this.y - oy) / Math.max(dt, 1e-4);
 
     if (this.mode === 'tank') {
@@ -206,6 +225,7 @@ class Player {
 
   hurt(amount) {
     if (!this.vulnerable) return false;
+    if (this.g.params.get('god') === '1') { this.invuln = 0.3; return false; }
     const g = this.g;
     if (this.shield > 0) {
       this.shield--; this.invuln = 0.6; Sound.play('clang'); FX.ring(this.x, this.y, '#4f8cff', 200, 0.3, 3);
@@ -266,9 +286,16 @@ class Player {
       ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 1.5;
       const ry = this.y - 150;
       ctx.beginPath(); ctx.arc(this.x, ry, 10, 0, TAU); ctx.moveTo(this.x - 16, ry); ctx.lineTo(this.x - 6, ry); ctx.moveTo(this.x + 6, ry); ctx.lineTo(this.x + 16, ry); ctx.stroke();
+      ctx.save(); ctx.shadowColor = 'rgba(0,10,30,0.75)'; ctx.shadowBlur = 7;
       Draw.plane(ctx, this.x, this.y, paintOf('plane'), { bank: this.bank, flash, scale: this.rollT > 0 ? 1.12 : 1 });
+      ctx.restore();
     }
     ctx.globalAlpha = 1;
+    if (this.slowT > 0) {
+      ctx.fillStyle = `rgba(160,220,255,${0.25 + 0.1 * Math.sin(this.g.time * 10)})`;
+      ctx.beginPath(); ctx.arc(this.x, this.y, this.r + 10, 0, TAU); ctx.fill();
+      if (Math.random() < 0.3) FX.spark(this.x + U.rand(-14, 14), this.y + U.rand(-14, 14), '#dff4ff', 1, 30, 0.5, 1.5);
+    }
     if (this.shield > 0) {
       const t = this.g.time;
       ctx.strokeStyle = `rgba(110,170,255,${0.6 + Math.sin(t * 8) * 0.2})`; ctx.lineWidth = 2.5;

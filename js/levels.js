@@ -15,10 +15,54 @@ const LEVELS = [
       plane: { vee: 3, line: 2, swoop: 2, curve: 3, bomber: 1, gunship: 1, drones: 1, ground: 2, aa: 2 },
     },
   },
-  { id: 2, name: 'DESERT CANYON' },
-  { id: 3, name: 'FROZEN TUNDRA' },
-  { id: 4, name: 'JUNGLE RUINS' },
-  { id: 5, name: 'OCEAN STRIKE' },
+  {
+    id: 2, name: 'DESERT CANYON', theme: 'desertCanyon', music: 'desertCanyon', ready: true, seed: 23,
+    sections: [
+      { vehicle: 'tank',  length: 90, boss: 'raiders',     bossMusic: 'miniBoss' },
+      { vehicle: 'plane', length: 90, boss: 'scorpion',    bossMusic: 'miniBoss' },
+      { vehicle: 'tank',  length: 95, boss: 'sandCrawler', bossMusic: 'boss', switchAt: 50, switchTo: 'plane', main: true },
+    ],
+    waves: {
+      tank:  { tanks: 2, buggies: 3, turrets: 1, mortars: 2, obstacles: 2, troops: 1, vee: 1, gunship: 1 },
+      plane: { vee: 2, line: 2, curve: 2, swoop: 2, bomber: 2, gunship: 1, drones: 1, ground: 1, aa: 2, buggies: 1 },
+    },
+  },
+  {
+    id: 3, name: 'FROZEN TUNDRA', theme: 'frozenTundra', music: 'frozenTundra', ready: true, seed: 37,
+    sections: [
+      { vehicle: 'plane', length: 90, boss: 'hovercraft',  bossMusic: 'miniBoss' },
+      { vehicle: 'tank',  length: 90, boss: 'icebreaker',  bossMusic: 'miniBoss' },
+      { vehicle: 'plane', length: 95, boss: 'polarMech',   bossMusic: 'boss', switchAt: 50, switchTo: 'tank', main: true },
+    ],
+    waves: {
+      tank:  { tanks: 3, turrets: 2, aa: 1, obstacles: 3, troops: 1, mortars: 1, swoop: 1, drones: 1 },
+      plane: { vee: 2, line: 2, swoop: 2, curve: 2, bomber: 1, gunship: 2, drones: 2, ground: 1, aa: 2 },
+    },
+  },
+  {
+    id: 4, name: 'JUNGLE RUINS', theme: 'jungleRuins', music: 'jungleRuins', ready: true, seed: 41,
+    sections: [
+      { vehicle: 'tank',  length: 90, boss: 'canopyHunter', bossMusic: 'miniBoss' },
+      { vehicle: 'plane', length: 90, boss: 'templeGate',   bossMusic: 'miniBoss' },
+      { vehicle: 'tank',  length: 95, boss: 'serpent',      bossMusic: 'boss', switchAt: 50, switchTo: 'plane', main: true },
+    ],
+    waves: {
+      tank:  { tanks: 2, turrets: 2, troops: 3, mortars: 2, obstacles: 2, gunship: 2, drones: 1 },
+      plane: { vee: 2, swoop: 2, curve: 3, gunship: 2, drones: 2, bomber: 1, ground: 2, aa: 1, mortars: 1 },
+    },
+  },
+  {
+    id: 5, name: 'OCEAN STRIKE', theme: 'oceanStrike', music: 'oceanStrike', ready: true, seed: 53,
+    sections: [
+      { vehicle: 'tank',  length: 90, boss: 'submarine', bossMusic: 'miniBoss' },
+      { vehicle: 'plane', length: 90, boss: 'gunboats',  bossMusic: 'miniBoss' },
+      { vehicle: 'tank',  length: 95, boss: 'carrier',   bossMusic: 'boss', switchAt: 50, switchTo: 'plane', main: true },
+    ],
+    waves: {
+      tank:  { tanks: 2, turrets: 2, boats: 3, aa: 1, obstacles: 1, vee: 1, swoop: 1, gunship: 1 },
+      plane: { vee: 2, line: 2, curve: 2, bomber: 2, gunship: 1, drones: 1, boats: 3, aa: 1 },
+    },
+  },
   { id: 6, name: 'VOLCANO CORE' },
   { id: 7, name: 'NEON CITY' },
   { id: 8, name: 'STORM SKIES' },
@@ -79,6 +123,18 @@ const WAVES = {
   troops(g) {
     const x = U.rand(80, W - 80);
     for (let i = 0; i < 7; i++) g.spawn('soldier', x + U.rand(-50, 50), -20 - U.rand(0, 60));
+  },
+  buggies(g) {
+    const n = U.randi(3, 5);
+    for (let i = 0; i < n; i++) g.later(i * 0.35, () => g.spawn('buggy', U.rand(60, W - 60), -30));
+  },
+  boats(g) {
+    const n = U.randi(2, 3);
+    for (let i = 0; i < n; i++) g.spawn('boat', Math.random() < 0.5 ? U.rand(30, 120) : U.rand(W - 120, W - 30), -40 - i * 80);
+  },
+  mortars(g) {
+    const n = U.randi(1, 2);
+    for (let i = 0; i < n; i++) g.spawn('mortar', U.rand(50, W - 50), -30 - i * 90);
   },
   obstacles(g) {
     const n = U.randi(2, 4);
