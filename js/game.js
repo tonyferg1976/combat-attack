@@ -14,6 +14,8 @@ class Game {
     this.enemies = []; this.bullets = []; this.ebullets = []; this.pickups = []; this.coins = []; this.bolts = []; this.queue = [];
     this.score = 0; this.runCoins = 0; this.continues = 0;
     this.pauseBtn = { x: W - 20, y: 17, r: 14 };
+    this.muteBtn = { x: W - 52, y: 17, r: 14 };      // in-game HUD
+    this.menuMuteBtn = { x: 30, y: H - 30, r: 20 };  // on every menu screen
     this.touchBtns = [{ id: 'bomb', x: W - 46, y: H - 50, r: 30 }, { id: 'special', x: W - 112, y: H - 40, r: 26 }];
     this.params = new URLSearchParams(location.search);
     this.titleBg = new Background(THEMES.greenValley, 3, 1);
@@ -77,6 +79,7 @@ class Game {
     const apply = () => { Sound.setVolumes(s.music, s.sfx); Save.write(); };
     const pct = (v) => `${Math.round(v * 10)}`;
     this.menu = new Menu([
+      { label: () => `SOUND  ${s.muted ? 'OFF' : 'ON'}`, adjust: () => this.toggleMute() },
       { label: () => `MUSIC  ${pct(s.music)}`, adjust: (d) => { s.music = U.clamp(Math.round((s.music + d * 0.1) * 10) / 10, 0, 1); apply(); } },
       { label: () => `SOUND FX  ${pct(s.sfx)}`, adjust: (d) => { s.sfx = U.clamp(Math.round((s.sfx + d * 0.1) * 10) / 10, 0, 1); apply(); Sound.play('coin'); } },
       { label: () => `AUTO-FIRE  ${s.autoFire ? 'ON' : 'OFF'}`, adjust: () => { s.autoFire = !s.autoFire; apply(); } },
@@ -87,7 +90,7 @@ class Game {
         this.resetArm = false; Save.reset(); this.banner('PROGRESS RESET', '#ff5a3c', 1.4, '', 24);
       } },
       { label: 'BACK', action: () => this.leaveSettings(prevState) },
-    ], { y: 180, h: 46, w: 320, gap: 8, onBack: () => this.leaveSettings(prevState) });
+    ], { y: 170, h: 44, w: 320, gap: 8, onBack: () => this.leaveSettings(prevState) });
   }
   leaveSettings() {
     if (this.settingsFrom === 'pause') { this.state = 'play'; this.pause(); } else this.goTitle();
@@ -107,10 +110,11 @@ class Game {
     Input.setButtons([]);
     this.menu = new Menu([
       { label: 'RESUME', action: () => this.resume() },
+      { label: () => `SOUND  ${Save.data.settings.muted ? 'OFF' : 'ON'}`, adjust: () => this.toggleMute() },
       { label: 'RESTART LEVEL', action: () => this.startLevel(this.levelIdx) },
       { label: 'SETTINGS', action: () => { this.state = 'play'; this.goSettings('pause'); } },
       { label: 'QUIT TO TITLE', action: () => this.goTitle() },
-    ], { y: 300, onBack: () => this.resume() });
+    ], { y: 280, onBack: () => this.resume() });
     Sound.play('back');
   }
   resume() { this.state = 'play'; Input.setButtons(this.touchBtns); Input.takeTaps(); }
@@ -357,7 +361,8 @@ class Game {
     for (const bn of this.banners) bn.t += dt;
     this.banners = this.banners.filter((b) => b.t < b.dur);
 
-    if (this.state === 'shop') { this.titleBg.update(dt, 40, true); this.shop.update(dt); return; }
+    if (this.state !== 'play') this.checkMuteTap(this.menuMuteBtn, 30);
+    if (this.state === 'shop') { this.titleBg.update(dt, 40, true); if (Input.pressed('mute')) this.toggleMute(); this.shop.update(dt); return; }
     if (this.state === 'title' || this.state === 'levels' || this.state === 'settings' || this.state === 'howto') {
       this.titleBg.update(dt, 60, true);
       if (Input.pressed('mute')) this.toggleMute();
@@ -366,6 +371,7 @@ class Game {
       return;
     }
     if (this.state === 'pause' || this.state === 'gameover' || this.state === 'levelclear') {
+      if (Input.pressed('mute')) this.toggleMute();
       if (this.state === 'levelclear') { this.bg.update(dt, 40, this.player.mode === 'plane'); FX.update(dt, 40); }
       this.menu.update();
       return;
@@ -373,7 +379,10 @@ class Game {
     if (this.state !== 'play') return;
 
     // ---- pause ----
-    for (const tp of Input.takeTaps()) if (U.dist2(tp.x, tp.y, this.pauseBtn.x, this.pauseBtn.y) < 26 * 26) { this.pause(); return; }
+    for (const tp of Input.takeTaps()) {
+      if (U.dist2(tp.x, tp.y, this.pauseBtn.x, this.pauseBtn.y) < 22 * 22) { this.pause(); return; }
+      if (U.dist2(tp.x, tp.y, this.muteBtn.x, this.muteBtn.y) < 20 * 20) this.toggleMute();
+    }
     if (Input.pressed('pause') || Input.pressed('blur')) { this.pause(); return; }
     if (Input.pressed('mute')) this.toggleMute();
 
@@ -648,6 +657,13 @@ class Game {
     }
   }
 
+  checkMuteTap(btn, rad) {
+    const taps = Input.takeTaps(), keep = [];
+    for (const tp of taps) {
+      if (U.dist2(tp.x, tp.y, btn.x, btn.y) < rad * rad) this.toggleMute(); else keep.push(tp);
+    }
+    Input.putTaps(keep);
+  }
   toggleMute() {
     const s = Save.data.settings; s.muted = !s.muted; Sound.setMuted(s.muted); Save.write();
     this.banner(s.muted ? 'SOUND OFF' : 'SOUND ON', '#fff', 0.8, '', 20);
@@ -668,6 +684,7 @@ class Game {
     if (this.state === 'pause') this.renderOverlay(ctx, 'PAUSED', '#7df9ff');
     if (this.state === 'gameover') this.renderGameOver(ctx);
     if (this.state === 'levelclear') this.renderLevelClear(ctx);
+    if (this.state !== 'play') UI.speaker(ctx, this.menuMuteBtn.x, this.menuMuteBtn.y, this.menuMuteBtn.r, Save.data.settings.muted);
     if (this.state === 'settings' && this.settingsFrom === 'pause') { /* drawn in renderMenus */ }
   }
 
@@ -852,7 +869,7 @@ class Game {
         ['FIRE', 'Automatic (Space if auto-fire off)'],
         ['SMART BOMB', 'B  ·  clears the screen'],
         ['SPECIAL', 'Shift  ·  Tank POUND / Plane ROLL'],
-        ['PAUSE', 'P or Esc  ·  M to mute'],
+        ['PAUSE', 'P or Esc  ·  M or 🔊 button to mute'],
         ['', ''],
         ['TANK', 'Tough. Turret auto-aims. Rocks block you.'],
         ['', 'Crush soldiers by driving over them.'],

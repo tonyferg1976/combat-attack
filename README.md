@@ -15,7 +15,7 @@ Open `index.html` in any modern browser, or play online at **https://tonyferg197
 | Smart bomb | B | B / X | BOMB button |
 | Special (Tank POUND / Plane ROLL) | Shift | Y / bumpers | POUND / ROLL button |
 | Pause | P / Esc | Start | ❚❚ button |
-| Mute | M | | |
+| Mute | M | | 🔊 button (top bar in game, bottom-left on menus) |
 
 ## What's in this build
 

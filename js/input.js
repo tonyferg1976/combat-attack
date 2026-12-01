@@ -137,6 +137,7 @@ const Input = (() => {
     consumeDrag() { const d = { x: dragDX, y: dragDY }; dragDX = 0; dragDY = 0; return d; },
     get dragging() { for (const t of touches.values()) if (t.kind === 'drag') return true; return false; },
     takeTaps() { return taps.splice(0); },
+    putTaps(arr) { taps.unshift(...arr); },
     endFrame() { pressedQ.clear(); },
     setButtons(b) { buttons = b; },
     get touchMode() { return touchMode; },
