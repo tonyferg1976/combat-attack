@@ -1,0 +1,734 @@
+// Game state, flow, collisions and rendering
+'use strict';
+
+const DIFFS = [
+  { name: 'EASY',   hp: 0.8,  bossHp: 0.75, fireMul: 0.72, bulletSpeed: 0.85, dmgTaken: 0.65, density: 0.85 },
+  { name: 'NORMAL', hp: 1,    bossHp: 1,    fireMul: 1,    bulletSpeed: 1,    dmgTaken: 1,    density: 1 },
+  { name: 'HARD',   hp: 1.25, bossHp: 1.3,  fireMul: 1.3,  bulletSpeed: 1.12, dmgTaken: 1.3,  density: 1.2 },
+];
+
+class Game {
+  constructor() {
+    this.state = 'title';
+    this.time = 0; this.res = 1;
+    this.enemies = []; this.bullets = []; this.ebullets = []; this.pickups = []; this.coins = []; this.bolts = []; this.queue = [];
+    this.score = 0; this.runCoins = 0; this.continues = 0;
+    this.pauseBtn = { x: W - 20, y: 17, r: 14 };
+    this.touchBtns = [{ id: 'bomb', x: W - 46, y: H - 50, r: 30 }, { id: 'special', x: W - 112, y: H - 40, r: 26 }];
+    this.params = new URLSearchParams(location.search);
+    this.titleBg = new Background(THEMES.greenValley, 3, 1);
+    this.banners = [];
+    this.goTitle();
+  }
+  get diff() {
+    const d = DIFFS[Save.data.settings.difficulty] || DIFFS[1];
+    return Object.assign({ fire: (base) => base / d.fireMul * U.rand(0.85, 1.15) }, d);
+  }
+
+  // ======================= SCREENS =======================
+  goTitle() {
+    this.state = 'title';
+    Input.setButtons([]);
+    Sound.playMusic(SONGS.title, 'title');
+    this.menu = new Menu([
+      { label: 'PLAY', action: () => this.startLevel(Math.min(Save.data.unlocked, LEVELS.filter((l) => l.ready).length) - 1) },
+      { label: 'LEVEL SELECT', action: () => this.goLevels() },
+      { label: 'SHOP', sub: 'coming in the next update', disabled: true },
+      { label: 'SETTINGS', action: () => this.goSettings('title') },
+      { label: 'HOW TO PLAY', action: () => this.goHowTo() },
+    ], { y: 330, h: 48 });
+  }
+  goLevels() {
+    this.state = 'levels';
+    const items = LEVELS.map((l, i) => {
+      const locked = !l.ready || i + 1 > Save.data.unlocked;
+      const best = Save.data.bestScores[l.id];
+      return {
+        label: `${l.id}. ${l.name}`, size: 16, disabled: locked,
+        sub: !l.ready ? 'coming soon' : locked ? 'locked' : best ? `best ${U.fmt(best)}` : '',
+        action: () => this.startLevel(i),
+      };
+    });
+    items.push({ label: 'BACK', action: () => this.goTitle() });
+    this.menu = new Menu(items, { y: 92, h: 42, gap: 6, w: 300, onBack: () => this.goTitle() });
+  }
+  goSettings(from) {
+    const prevState = this.state;
+    this.settingsFrom = from;
+    this.state = 'settings';
+    const s = Save.data.settings;
+    const apply = () => { Sound.setVolumes(s.music, s.sfx); Save.write(); };
+    const pct = (v) => `${Math.round(v * 10)}`;
+    this.menu = new Menu([
+      { label: () => `MUSIC  ${pct(s.music)}`, adjust: (d) => { s.music = U.clamp(Math.round((s.music + d * 0.1) * 10) / 10, 0, 1); apply(); } },
+      { label: () => `SOUND FX  ${pct(s.sfx)}`, adjust: (d) => { s.sfx = U.clamp(Math.round((s.sfx + d * 0.1) * 10) / 10, 0, 1); apply(); Sound.play('coin'); } },
+      { label: () => `AUTO-FIRE  ${s.autoFire ? 'ON' : 'OFF'}`, adjust: () => { s.autoFire = !s.autoFire; apply(); } },
+      { label: () => `DIFFICULTY  ${DIFFS[s.difficulty].name}`, adjust: (d) => { s.difficulty = (s.difficulty + d + 3) % 3; apply(); }, disabled: from === 'pause' },
+      { label: () => `SCREEN SHAKE  ${s.shake ? 'ON' : 'OFF'}`, adjust: () => { s.shake = !s.shake; apply(); } },
+      { label: 'BACK', action: () => this.leaveSettings(prevState) },
+    ], { y: 200, h: 48, w: 320, onBack: () => this.leaveSettings(prevState) });
+  }
+  leaveSettings() {
+    if (this.settingsFrom === 'pause') { this.state = 'play'; this.pause(); } else this.goTitle();
+  }
+  goHowTo() {
+    this.state = 'howto';
+    this.menu = new Menu([{ label: 'BACK', action: () => this.goTitle() }], { y: H - 80, onBack: () => this.goTitle() });
+  }
+  pause() {
+    if (this.state !== 'play') return;
+    this.state = 'pause';
+    Input.setButtons([]);
+    this.menu = new Menu([
+      { label: 'RESUME', action: () => this.resume() },
+      { label: 'RESTART LEVEL', action: () => this.startLevel(this.levelIdx) },
+      { label: 'SETTINGS', action: () => { this.state = 'play'; this.goSettings('pause'); } },
+      { label: 'QUIT TO TITLE', action: () => this.goTitle() },
+    ], { y: 300, onBack: () => this.resume() });
+    Sound.play('back');
+  }
+  resume() { this.state = 'play'; Input.setButtons(this.touchBtns); Input.takeTaps(); }
+
+  // ======================= LEVEL FLOW =======================
+  startLevel(idx, secIdx = 0) {
+    const level = LEVELS[idx];
+    if (!level || !level.ready) return;
+    this.level = level; this.levelIdx = idx;
+    this.theme = THEMES[level.theme];
+    this.bg = new Background(this.theme, level.seed, this.res);
+    this.score = 0; this.runCoins = 0; this.continues = 0; this.time = 0;
+    this.stats = { kills: 0, deaths: 0, time: 0 };
+    this.enemies = []; this.bullets = []; this.ebullets = []; this.pickups = []; this.coins = []; this.bolts = []; this.queue = [];
+    this.banners = []; FX.reset();
+    this.player = new Player(this, level.sections[secIdx].vehicle);
+    this.scrollSpeed = 60;
+    this.state = 'play';
+    Input.setButtons(this.touchBtns); Input.takeTaps();
+    this.startSection(secIdx, true);
+  }
+  startSection(i, first) {
+    this.sectionIdx = i;
+    this.section = this.level.sections[i];
+    this.spawner = new Spawner(this, this.level, this.section);
+    this.phase = 'intro'; this.phaseT = 0; this.boss = null; this.gate = null; this.gateSpawned = false;
+    Sound.playMusic(SONGS[this.level.music], this.level.music);
+    if (first) this.banner(`LEVEL ${this.level.id}`, '#ffd23f', 2.6, this.level.name, 40);
+    this.later(first ? 1.2 : 0, () => this.banner(`SECTION ${i + 1}`, '#7df9ff', 1.8, i === 2 ? 'MAIN BOSS AHEAD' : 'MINI-BOSS AHEAD'));
+    if (this.player.mode !== this.section.vehicle) this.later(0.3, () => this.player.startTransform(this.section.vehicle));
+    if (this.params.get('boss') === '1') { this.spawner.t = this.section.length - 1; this.phase = 'waves'; }
+  }
+  banner(text, color = '#fff', dur = 1.6, sub = '', size = 34) {
+    this.banners.push({ text, color, dur, t: 0, sub, size });
+  }
+  later(delay, fn) { this.queue.push({ t: delay, fn }); }
+
+  onBossDefeated(b) {
+    this.phase = 'clear'; this.phaseT = 0;
+    Sound.stopMusic(0.5);
+    setTimeout(() => Sound.play('victory'), 600);
+    this.banner(b.isMain ? 'BOSS DESTROYED!' : 'MINI-BOSS DOWN!', '#ffd23f', 2.6, `SECTION ${this.sectionIdx + 1} CLEAR`);
+    Save.write();
+  }
+  levelComplete() {
+    this.state = 'levelclear';
+    Input.setButtons([]);
+    const sd = Save.data;
+    const lvlBonus = 5000 + Math.max(0, 3 - this.stats.deaths) * 2500;
+    this.clearBonus = lvlBonus; this.score += lvlBonus;
+    sd.unlocked = Math.max(sd.unlocked, this.level.id + 1);
+    sd.bestScores[this.level.id] = Math.max(sd.bestScores[this.level.id] || 0, this.score);
+    sd.highScore = Math.max(sd.highScore, this.score);
+    Save.write();
+    Sound.playMusic(SONGS.shop, 'shop');
+    const next = LEVELS[this.levelIdx + 1];
+    this.menu = new Menu([
+      next && next.ready ? { label: `NEXT: ${next.name}`, action: () => this.startLevel(this.levelIdx + 1) } : { label: 'MORE LEVELS COMING SOON', disabled: true },
+      { label: 'PLAY AGAIN', action: () => this.startLevel(this.levelIdx) },
+      { label: 'TITLE SCREEN', action: () => this.goTitle() },
+    ], { y: 470 });
+  }
+  gameOver() {
+    if (this.state !== 'play') return;
+    this.state = 'gameover';
+    Input.setButtons([]);
+    Sound.stopMusic(0.5); Sound.play('gameOver');
+    Save.data.highScore = Math.max(Save.data.highScore, this.score);
+    Save.write();
+    const cost = 100 * (this.continues + 1);
+    this.menu = new Menu([
+      { label: `CONTINUE (${cost} coins)`, sub: `you have ${U.fmt(Save.data.coins)}`, disabled: Save.data.coins < cost, action: () => this.doContinue(cost) },
+      { label: 'RETRY LEVEL', action: () => this.startLevel(this.levelIdx) },
+      { label: 'TITLE SCREEN', action: () => this.goTitle() },
+    ], { y: 400 });
+  }
+  doContinue(cost) {
+    Save.data.coins -= cost; Save.write();
+    this.continues++;
+    const p = this.player;
+    p.lives = 2; p.dead = false; p.hp = p.maxHp; p.invuln = 3; p.x = W / 2; p.y = H - 110;
+    this.state = 'play'; Input.setButtons(this.touchBtns);
+    Sound.playMusic(this.boss ? SONGS[this.section.bossMusic] : SONGS[this.level.music], this.boss ? this.section.bossMusic : this.level.music);
+  }
+
+  // ======================= SPAWNING =======================
+  spawn(type, x, y, opts = {}) {
+    const T = ETYPES[type];
+    if (T.obstacle && this.player.mode !== 'tank') return null;
+    const e = makeEnemy(type, x, y, Object.assign({ hpMul: this.diff.hp }, opts));
+    this.enemies.push(e);
+    return e;
+  }
+  addEnemy(e) { if (!e.obstacle) e.hp *= this.diff.hp; e.maxHp = e.hp; this.enemies.push(e); return e; }
+  addBullet(b) { b.max = b.life; b.age = 0; this.bullets.push(b); return b; }
+  enemyShot(x, y, a, spd, o = {}) {
+    spd *= this.diff.bulletSpeed;
+    const b = Object.assign({ x, y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, r: 4.5, dmg: 1, kind: 'orb', color: this.theme.bullet, life: 7, age: 0 }, o);
+    if (b.speed) b.speed *= this.diff.bulletSpeed;
+    this.ebullets.push(b);
+    Sound.play('enemyShot');
+    return b;
+  }
+  aimShot(e, spd, o) { return this.enemyShot(e.x, e.y, U.angle(e.x, e.y, this.player.x, this.player.y), spd, o); }
+  spawnCoin(x, y, value = 1) {
+    const a = Math.random() * TAU, s = U.rand(30, 140);
+    this.coins.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 40, value, t: Math.random() * 3, life: 12 });
+  }
+  spawnPickup(x, y, type) {
+    this.pickups.push({ x, y, type, t: 0, vy: -60, life: 14 });
+  }
+
+  // ======================= COMBAT =======================
+  damageEnemy(e, dmg, hx, hy) {
+    if (e.dead) return;
+    if (e.invuln) { Sound.play('clang'); FX.spark(hx, hy, '#ccc', 2, 80); return; }
+    dmg *= e.armor || 1;
+    e.hp -= dmg; e.flash = 0.06;
+    if ((e.armor || 1) < 1) Sound.play('clang'); else Sound.play('hit');
+    if (e.hp <= 0) this.killEnemy(e);
+  }
+  killEnemy(e) {
+    if (e.dead) return;
+    e.dead = true;
+    this.stats.kills++;
+    this.score += e.score;
+    const big = e.r > 24 || e.part;
+    FX.explosion(e.x, e.y, e.obstacle ? 0.7 : big ? 2 : e.r > 12 ? 1.1 : 0.6, e.obstacle && e.type === 'rock' ? ['#bbb', '#888', '#ccc'] : undefined);
+    FX.addShake(big ? 7 : 2);
+    Sound.play(big ? 'bigExplode' : 'explode');
+    if (e.score >= 100) FX.text(e.x, e.y - 10, `${e.score}`, '#fff', 12, 0.7);
+    for (let i = 0; i < e.coins; i++) this.spawnCoin(e.x, e.y, 1);
+    const T = ETYPES[e.type];
+    const chance = T ? (T.dropChance ?? 0.04) : 0;
+    if (e.drop) this.spawnPickup(e.x, e.y, e.drop);
+    else if (Math.random() < chance) this.spawnPickup(e.x, e.y, U.pick(['P', 'P', 'S', 'L', 'M', 'F', 'H', 'D', 'R', 'B', 'G']));
+    if (e.part && e.bossRef) e.bossRef.onPart && e.bossRef.onPart(e);
+  }
+  smartBomb() {
+    Sound.play('smartBomb'); FX.doFlash(1, '#fff'); FX.addShake(16);
+    FX.ring(this.player.x, this.player.y, '#fff', 900, 0.6, 8);
+    for (const e of this.enemies) {
+      if (e.dead || e.y < -20 || e.y > H + 20) continue;
+      this.damageEnemy(e, e.part ? 12 : 25, e.x, e.y);
+    }
+    this.clearEnemyBullets(0, 0, 99999);
+  }
+  clearEnemyBullets(x, y, r) {
+    for (let i = this.ebullets.length - 1; i >= 0; i--) {
+      const b = this.ebullets[i];
+      if (U.dist2(b.x, b.y, x, y) < r * r) { FX.spark(b.x, b.y, '#fff', 2, 60, 0.25); this.ebullets.splice(i, 1); this.score += 5; }
+    }
+  }
+  resolveObstacles(p) {
+    for (const e of this.enemies) {
+      if (!e.obstacle || e.dead) continue;
+      const rr = e.r + p.r - 2;
+      const d2 = U.dist2(p.x, p.y, e.x, e.y);
+      if (d2 < rr * rr) {
+        const d = Math.sqrt(d2) || 1;
+        const nx = (p.x - e.x) / d, ny = (p.y - e.y) / d;
+        p.x = e.x + nx * rr; p.y = e.y + ny * rr;
+        if (p.y > H - 24 || p.x < 14 || p.x > W - 14) { // squeezed against the screen edge
+          p.x = U.clamp(p.x, 18, W - 18); p.y = U.clamp(p.y, H * 0.38, H - 28);
+          this.damageEnemy(e, 999, e.x, e.y); p.hurt(1);
+        }
+      }
+    }
+  }
+  canHit(b, e) {
+    if (e.layer === 'boss') return b.kind !== 'bomb';
+    if (e.obstacle) return b.layer === 'both' || b.layer === 'ground';
+    if (b.layer === 'both') return true;
+    return b.layer === e.layer;
+  }
+
+  // ======================= UPDATE =======================
+  update(dt) {
+    this.time += dt;
+    for (const bn of this.banners) bn.t += dt;
+    this.banners = this.banners.filter((b) => b.t < b.dur);
+
+    if (this.state === 'title' || this.state === 'levels' || this.state === 'settings' || this.state === 'howto') {
+      this.titleBg.update(dt, 60, true);
+      if (Input.pressed('mute')) this.toggleMute();
+      this.menu.update();
+      FX.update(dt, 0);
+      return;
+    }
+    if (this.state === 'pause' || this.state === 'gameover' || this.state === 'levelclear') {
+      if (this.state === 'levelclear') { this.bg.update(dt, 40, this.player.mode === 'plane'); FX.update(dt, 40); }
+      this.menu.update();
+      return;
+    }
+    if (this.state !== 'play') return;
+
+    // ---- pause ----
+    for (const tp of Input.takeTaps()) if (U.dist2(tp.x, tp.y, this.pauseBtn.x, this.pauseBtn.y) < 26 * 26) { this.pause(); return; }
+    if (Input.pressed('pause') || Input.pressed('blur')) { this.pause(); return; }
+    if (Input.pressed('mute')) this.toggleMute();
+
+    const p = this.player;
+    this.stats.time += dt;
+    // ---- scrolling ----
+    const base = p.mode === 'tank' ? 60 : 120;
+    const want = base * (this.phase === 'boss' ? 0.6 : 1);
+    this.scrollSpeed = U.approach(this.scrollSpeed, want, 80 * dt);
+    this.bg.update(dt, this.scrollSpeed, p.mode === 'plane');
+
+    // ---- scheduled events ----
+    for (let i = this.queue.length - 1; i >= 0; i--) {
+      const q = this.queue[i]; q.t -= dt;
+      if (q.t <= 0) { this.queue.splice(i, 1); q.fn(); }
+    }
+
+    // ---- section phases ----
+    this.phaseT += dt;
+    switch (this.phase) {
+      case 'intro':
+        if (this.phaseT > 2.4) { this.phase = 'waves'; this.phaseT = 0; }
+        break;
+      case 'waves':
+        this.spawner.update(dt);
+        if (this.section.switchAt && !this.gateSpawned && this.spawner.t >= this.section.switchAt) {
+          this.gateSpawned = true; this.spawner.pause(7);
+          this.gate = { y: -120, to: this.section.switchTo, triggered: false };
+          this.banner('SWITCH GATE AHEAD', '#ffd23f', 1.8, this.section.switchTo === 'tank' ? 'prepare to land' : 'prepare for take-off');
+          Sound.play('gate');
+        }
+        if (this.spawner.t >= this.section.length) {
+          this.phase = 'bossWarn'; this.phaseT = 0;
+          Sound.stopMusic(0.6); Sound.play('warning');
+          this.banner('WARNING', '#ff3b3b', 2.8, this.section.main ? 'MAIN BOSS APPROACHING' : 'MINI-BOSS APPROACHING', 52);
+        }
+        break;
+      case 'bossWarn':
+        if (this.phaseT > 3) {
+          this.phase = 'boss'; this.phaseT = 0;
+          this.boss = new Boss(this, this.section.boss, !!this.section.main);
+          Sound.playMusic(SONGS[this.section.bossMusic], this.section.bossMusic);
+        }
+        break;
+      case 'boss':
+        break;
+      case 'clear':
+        if (this.phaseT > 4) {
+          if (this.sectionIdx + 1 < this.level.sections.length) this.startSection(this.sectionIdx + 1);
+          else this.levelComplete();
+          return;
+        }
+        break;
+    }
+    if (this.boss) { this.boss.update(dt); if (this.boss.state === 'done' && this.phase !== 'clear') this.boss = null; }
+
+    // ---- switch gate ----
+    if (this.gate) {
+      const gt = this.gate;
+      gt.y += this.scrollSpeed * dt * 1.6;
+      if (!gt.triggered && gt.y >= p.y - 30) { gt.triggered = true; p.startTransform(gt.to); }
+      if (gt.y > H + 140) this.gate = null;
+    }
+
+    this.noFire = this.phase === 'clear';
+    p.update(dt);
+    if (this.state !== 'play') return;
+
+    this.updateEnemies(dt);
+    this.updateBullets(dt);
+    this.updateEnemyBullets(dt);
+    this.updateLoot(dt);
+    this.collide();
+    for (let i = this.bolts.length - 1; i >= 0; i--) { this.bolts[i].life -= dt; if (this.bolts[i].life <= 0) this.bolts.splice(i, 1); }
+    FX.update(dt, this.scrollSpeed);
+  }
+
+  updateEnemies(dt) {
+    for (let i = this.enemies.length - 1; i >= 0; i--) {
+      const e = this.enemies[i];
+      if (e.dead) { this.enemies.splice(i, 1); continue; }
+      if (e.part) continue;
+      const T = ETYPES[e.type];
+      e.t += dt; e.flash = Math.max(0, e.flash - dt);
+      T.update(e, dt, this);
+      if (e.layer === 'ground') e.y += this.scrollSpeed * dt;
+      const off = T.offscreen ? T.offscreen(e) : (e.t > 0.5 && (e.y > H + 80 || e.x < -120 || e.x > W + 120 || e.y < -400));
+      if (off) this.enemies.splice(i, 1);
+    }
+  }
+  updateBullets(dt) {
+    for (let i = this.bullets.length - 1; i >= 0; i--) {
+      const b = this.bullets[i];
+      b.life -= dt; b.age += dt;
+      if (b.kind === 'bomb') {
+        const k = 1 - b.life / b.max;
+        b.x = U.lerp(b.sx, b.tx, k); b.y = U.lerp(b.sy, b.ty, k) + this.scrollSpeed * b.age * 0.3;
+        if (b.life <= 0) {
+          this.bullets.splice(i, 1);
+          FX.explosion(b.x, b.y, 0.9); Sound.play('bombHit'); FX.addShake(2);
+          for (const e of this.enemies) {
+            if (e.dead || (e.layer !== 'ground' && !(e.part && e.bossRef.def.ground))) continue;
+            if (U.dist2(e.x, e.y, b.x, b.y) < (44 + e.r) ** 2) this.damageEnemy(e, (4 + this.player.wlvl * 0.6) * (1 + (this.player.dmgBonus || 0)), b.x, b.y);
+          }
+        }
+        continue;
+      }
+      if (b.homing) {
+        let best = null, bd = 1e9;
+        for (const e of this.enemies) {
+          if (e.dead || e.untargetable || !this.canHit(b, e) || e.y < -20) continue;
+          const d = U.dist2(b.x, b.y, e.x, e.y);
+          if (d < bd) { bd = d; best = e; }
+        }
+        const sp = Math.min(b.speed, Math.hypot(b.vx, b.vy) + 900 * dt);
+        let a = Math.atan2(b.vy, b.vx);
+        if (best) a += U.clamp(U.angDiff(a, U.angle(b.x, b.y, best.x, best.y)), -b.homing * dt, b.homing * dt);
+        else a += U.clamp(U.angDiff(a, -Math.PI / 2), -2 * dt, 2 * dt);
+        b.vx = Math.cos(a) * sp; b.vy = Math.sin(a) * sp;
+        if (Math.random() < 0.5) FX.smoke(b.x, b.y, 1, 'rgba(200,200,200,0.5)');
+      }
+      if (b.grow) b.r += b.grow * dt;
+      b.x += b.vx * dt; b.y += b.vy * dt;
+      if (b.life <= 0 || b.dead || b.y < -40 || b.y > H + 40 || b.x < -40 || b.x > W + 40) this.bullets.splice(i, 1);
+    }
+  }
+  updateEnemyBullets(dt) {
+    const p = this.player;
+    for (let i = this.ebullets.length - 1; i >= 0; i--) {
+      const b = this.ebullets[i];
+      b.life -= dt; b.age += dt;
+      if (b.homing && b.age < 2.2 && !p.dead) {
+        const a0 = Math.atan2(b.vy, b.vx);
+        const a = a0 + U.clamp(U.angDiff(a0, U.angle(b.x, b.y, p.x, p.y)), -b.homing * dt, b.homing * dt);
+        const sp = Math.min(b.speed || 200, Math.hypot(b.vx, b.vy) + 200 * dt);
+        b.vx = Math.cos(a) * sp; b.vy = Math.sin(a) * sp;
+        if (Math.random() < 0.4) FX.smoke(b.x, b.y, 1, 'rgba(220,220,220,0.5)');
+      }
+      b.x += b.vx * dt; b.y += b.vy * dt;
+      if (b.kind === 'mine') { b.vx *= Math.exp(-dt); b.vy *= Math.exp(-1.5 * dt); b.y += this.scrollSpeed * dt; }
+      if (b.life <= 0 || b.y < -60 || b.y > H + 40 || b.x < -40 || b.x > W + 40) {
+        if (b.kind === 'mine' && b.life <= 0) FX.explosion(b.x, b.y, 0.5);
+        this.ebullets.splice(i, 1);
+      }
+    }
+  }
+  updateLoot(dt) {
+    const p = this.player;
+    const mag = p.magnet;
+    for (let i = this.coins.length - 1; i >= 0; i--) {
+      const c = this.coins[i];
+      c.t += dt; c.life -= dt;
+      c.vx *= Math.exp(-3 * dt); c.vy *= Math.exp(-3 * dt);
+      c.x += c.vx * dt; c.y += c.vy * dt + this.scrollSpeed * 0.5 * dt;
+      if (!p.dead) {
+        const d = U.dist(c.x, c.y, p.x, p.y);
+        if (d < mag) { const s = 520 * (1 - d / mag) + 120; c.x += (p.x - c.x) / d * s * dt; c.y += (p.y - c.y) / d * s * dt; }
+        if (d < p.r + 14) {
+          this.coins.splice(i, 1);
+          this.runCoins += c.value; Save.data.coins += c.value; this.score += 10 * c.value;
+          Sound.play('coin');
+          continue;
+        }
+      }
+      if (c.life <= 0 || c.y > H + 20) this.coins.splice(i, 1);
+    }
+    for (let i = this.pickups.length - 1; i >= 0; i--) {
+      const k = this.pickups[i];
+      k.t += dt; k.life -= dt;
+      k.vy = U.approach(k.vy, 45, 120 * dt);
+      k.y += (k.vy + this.scrollSpeed * 0.25) * dt;
+      k.x += Math.sin(k.t * 2) * 20 * dt;
+      if (!p.dead && U.dist2(k.x, k.y, p.x, p.y) < (p.r + 20) ** 2) { this.applyPickup(k.type, k.x, k.y); this.pickups.splice(i, 1); continue; }
+      if (k.life <= 0 || k.y > H + 30) this.pickups.splice(i, 1);
+    }
+  }
+  applyPickup(type, x, y) {
+    const p = this.player, P = PICKUPS[type];
+    let label = P.label;
+    switch (P.kind) {
+      case 'weapon':
+        if (p.weapon === P.weapon) { if (p.wlvl < 5) p.wlvl++; else { this.score += 1000; label = 'MAX! +1000'; } }
+        else { p.weapon = P.weapon; label = P.weapon === 'shock' ? (p.mode === 'tank' ? 'FLAMETHROWER' : 'LIGHTNING') : P.label; }
+        Sound.play('powerup'); break;
+      case 'power':
+        if (p.wlvl < 5) { p.wlvl++; label = `POWER ${p.wlvl}`; } else { this.score += 1000; label = 'MAX! +1000'; }
+        Sound.play('powerup'); break;
+      case 'heal': p.hp = Math.min(p.maxHp, p.hp + p.maxHp * 0.4); Sound.play('heal'); break;
+      case 'shield': p.shield = Math.min(2, p.shield + 1); Sound.play('shield'); break;
+      case 'bomb': p.bombs = Math.min(6, p.bombs + 1); Sound.play('pickup'); break;
+      case 'rapid': p.rapidT = 12; Sound.play('pickup'); break;
+      case 'magnet': p.magnetT = 15; Sound.play('pickup'); break;
+      case 'life': p.lives++; Sound.play('oneUp'); break;
+    }
+    FX.text(x, y - 14, label, P.color, 15, 1.1);
+    FX.ring(x, y, P.color, 160, 0.3, 2);
+    this.score += 50;
+  }
+
+  collide() {
+    const p = this.player;
+    // player bullets vs enemies
+    for (const b of this.bullets) {
+      if (b.kind === 'bomb' || b.dead) continue;
+      for (const e of this.enemies) {
+        if (e.dead || !this.canHit(b, e)) continue;
+        if (b.hitSet && b.hitSet.has(e)) continue;
+        const rr = b.r + e.r;
+        if (U.dist2(b.x, b.y, e.x, e.y) > rr * rr) continue;
+        this.damageEnemy(e, b.dmg, b.x, b.y);
+        if (b.kind !== 'flame') FX.spark(b.x, b.y, b.color, 3, 120, 0.2);
+        if (b.pierce > 0) { b.pierce--; (b.hitSet = b.hitSet || new Set()).add(e); }
+        else { b.dead = true; break; }
+      }
+    }
+    if (p.dead || p.transform) return;
+    const hr = p.r * 0.6;
+    // enemy bullets vs player
+    for (let i = this.ebullets.length - 1; i >= 0; i--) {
+      const b = this.ebullets[i];
+      const rr = b.r + hr;
+      if (U.dist2(b.x, b.y, p.x, p.y) < rr * rr && p.vulnerable) {
+        if (this.params.get('god') !== '1') p.hurt(b.dmg || 1);
+        else p.invuln = 0.3;
+        if (b.kind === 'mine' || b.kind === 'emissile') FX.explosion(b.x, b.y, 0.6);
+        this.ebullets.splice(i, 1);
+        if (p.dead) return;
+      }
+    }
+    // bodies
+    for (const e of this.enemies) {
+      if (e.dead || e.obstacle) continue;
+      const rr = e.r + p.r * 0.8;
+      if (U.dist2(e.x, e.y, p.x, p.y) > rr * rr) continue;
+      if (e.part) { if (p.vulnerable) p.hurt(1); continue; }
+      if (p.mode === 'plane' && e.layer === 'air') {
+        if (p.vulnerable) { p.hurt(2); this.damageEnemy(e, 8, e.x, e.y); }
+      } else if (p.mode === 'tank' && e.layer === 'ground') {
+        if (e.crushable) { this.killEnemy(e); FX.text(e.x, e.y, 'CRUSH!', '#ffd23f', 12, 0.6); }
+        else if (p.vulnerable) { p.hurt(1.5); this.damageEnemy(e, 5, e.x, e.y); }
+      }
+    }
+  }
+
+  toggleMute() {
+    const s = Save.data.settings; s.muted = !s.muted; Sound.setMuted(s.muted); Save.write();
+    this.banner(s.muted ? 'SOUND OFF' : 'SOUND ON', '#fff', 0.8, '', 20);
+  }
+
+  // ======================= RENDER =======================
+  render(ctx) {
+    ctx.save();
+    if (FX.shake > 0 && (this.state === 'play')) ctx.translate(U.rand(-FX.shake, FX.shake) * 0.5, U.rand(-FX.shake, FX.shake) * 0.5);
+    switch (this.state) {
+      case 'title': case 'levels': case 'settings': case 'howto': this.renderMenus(ctx); break;
+      default: this.renderPlay(ctx);
+    }
+    ctx.restore();
+    // banners
+    this.drawBanners(ctx);
+    if (this.state === 'pause') this.renderOverlay(ctx, 'PAUSED', '#7df9ff');
+    if (this.state === 'gameover') this.renderGameOver(ctx);
+    if (this.state === 'levelclear') this.renderLevelClear(ctx);
+    if (this.state === 'settings' && this.settingsFrom === 'pause') { /* drawn in renderMenus */ }
+  }
+
+  renderPlay(ctx) {
+    const p = this.player;
+    this.bg.draw(ctx);
+    if (p.mode === 'plane') this.bg.drawCloudShadows(ctx);
+    if (this.gate) this.drawGate(ctx, this.gate);
+    // ground layer
+    for (const e of this.enemies) if (!e.part && e.layer === 'ground') ETYPES[e.type].draw(ctx, e, this);
+    if (this.boss && this.boss.def.ground) this.boss.draw(ctx);
+    for (const b of this.ebullets) if (b.kind === 'mine') Weapons.drawBullet(ctx, b);
+    for (const b of this.bullets) if (b.kind === 'bomb') Weapons.drawBullet(ctx, b);
+    if (p.mode === 'tank' || (p.transform && p.transform.to === 'plane' && !p.transform.swapped)) p.draw(ctx);
+    // air layer
+    this.bg.drawLowClouds(ctx);
+    for (const e of this.enemies) if (!e.part && e.layer === 'air') ETYPES[e.type].draw(ctx, e, this);
+    if (this.boss && !this.boss.def.ground) this.boss.draw(ctx);
+    for (const c of this.coins) Draw.coin(ctx, c.x, c.y, c.t, c.value > 1);
+    for (const k of this.pickups) {
+      if (k.life < 3 && Math.floor(k.life * 8) % 2) continue;
+      Draw.pod(ctx, k.x, k.y, PICKUPS[k.type].label[0] === '1' ? '1UP' : k.type, PICKUPS[k.type].color, k.t);
+    }
+    if (p.mode === 'plane' && !(p.transform && p.transform.to === 'plane' && !p.transform.swapped)) p.draw(ctx);
+    for (const b of this.bullets) if (b.kind !== 'bomb') Weapons.drawBullet(ctx, b);
+    for (const b of this.ebullets) if (b.kind !== 'mine') Weapons.drawBullet(ctx, b);
+    this.drawBolts(ctx);
+    FX.draw(ctx);
+    this.bg.drawHighClouds(ctx);
+    if (FX.flash > 0) { ctx.globalAlpha = Math.min(0.7, FX.flash); ctx.fillStyle = FX.flashColor; ctx.fillRect(-20, -20, W + 40, H + 40); ctx.globalAlpha = 1; }
+    if (this.phase === 'bossWarn') {
+      const a = 0.15 + 0.12 * Math.sin(this.phaseT * 10);
+      ctx.fillStyle = `rgba(255,0,0,${a})`; ctx.fillRect(0, 0, W, H);
+    }
+    HUD.draw(ctx, this);
+  }
+
+  drawGate(ctx, gt) {
+    const y = gt.y, h = 110;
+    ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.fillRect(0, y - h / 2 + 6, W, h);
+    ctx.fillStyle = '#3b4048'; ctx.fillRect(0, y - h / 2, W, h);
+    ctx.fillStyle = '#4a515b'; ctx.fillRect(0, y - h / 2, W, 6); ctx.fillRect(0, y + h / 2 - 6, W, 6);
+    // dashed centre
+    ctx.fillStyle = '#e8e8e8';
+    for (let x = 10; x < W; x += 40) ctx.fillRect(x, y - 3, 22, 6);
+    // chevrons
+    ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = 5;
+    for (let i = 0; i < 5; i++) {
+      const cx = 60 + i * 90, cy = y + (gt.to === 'plane' ? 26 : -26);
+      const d = gt.to === 'plane' ? -1 : 1;
+      ctx.beginPath(); ctx.moveTo(cx - 16, cy - d * 8); ctx.lineTo(cx, cy + d * 8); ctx.lineTo(cx + 16, cy - d * 8); ctx.stroke();
+    }
+    // glowing edge lights
+    const on = Math.floor(this.time * 6) % 2;
+    for (let x = 8; x < W; x += 32) {
+      ctx.fillStyle = on ? '#7df9ff' : '#2a6f7a';
+      ctx.beginPath(); ctx.arc(x, y - h / 2 + 3, 3, 0, TAU); ctx.arc(x + 16, y + h / 2 - 3, 3, 0, TAU); ctx.fill();
+    }
+    UI.text(ctx, gt.to === 'plane' ? 'TAKE-OFF' : 'LANDING', W / 2, y - (gt.to === 'plane' ? 28 : -28), 18, '#fff', 'center', { strokeW: 4 });
+  }
+  drawBolts(ctx) {
+    ctx.globalCompositeOperation = 'lighter';
+    for (const bl of this.bolts) {
+      for (const [w, col] of [[7, 'rgba(160,100,255,0.35)'], [3, 'rgba(210,180,255,0.9)'], [1.2, '#fff']]) {
+        ctx.strokeStyle = col; ctx.lineWidth = w; ctx.beginPath();
+        for (let i = 0; i < bl.pts.length - 1; i++) {
+          const a = bl.pts[i], b = bl.pts[i + 1];
+          ctx.moveTo(a.x, a.y);
+          const segs = 6;
+          for (let s = 1; s <= segs; s++) {
+            const k = s / segs;
+            const j = s === segs ? 0 : 9;
+            ctx.lineTo(U.lerp(a.x, b.x, k) + U.rand(-j, j), U.lerp(a.y, b.y, k) + U.rand(-j, j));
+          }
+        }
+        ctx.stroke();
+      }
+    }
+    ctx.globalCompositeOperation = 'source-over';
+  }
+  drawBanners(ctx) {
+    let y = H * 0.36;
+    for (const bn of this.banners) {
+      const k = bn.t / bn.dur;
+      const a = Math.min(1, bn.t * 5, (bn.dur - bn.t) * 4);
+      const slide = (1 - U.easeOut(Math.min(1, bn.t * 4))) * 120;
+      ctx.globalAlpha = Math.max(0, a);
+      ctx.fillStyle = 'rgba(0,0,0,0.45)'; ctx.fillRect(0, y - bn.size * 0.75, W, bn.size * 1.5 + (bn.sub ? 22 : 0));
+      UI.text(ctx, bn.text, W / 2 + slide, y, bn.size, bn.color, 'center', { strokeW: 6 });
+      if (bn.sub) UI.text(ctx, bn.sub, W / 2 - slide, y + bn.size * 0.5 + 12, 15, '#fff', 'center', { strokeW: 4 });
+      y += bn.size * 1.5 + (bn.sub ? 30 : 10);
+      void k;
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  renderMenus(ctx) {
+    const inPause = this.state === 'settings' && this.settingsFrom === 'pause';
+    if (inPause) { this.renderPlay(ctx); ctx.fillStyle = 'rgba(0,5,15,0.75)'; ctx.fillRect(0, 0, W, H); }
+    else {
+      this.titleBg.draw(ctx);
+      this.titleBg.drawLowClouds(ctx);
+      ctx.fillStyle = 'rgba(0,8,20,0.45)'; ctx.fillRect(0, 0, W, H);
+    }
+    const t = this.time;
+    if (this.state === 'title') {
+      // flying hero craft
+      Draw.tank(ctx, 52, 470 + Math.sin(t * 2) * 4, 0, -Math.PI / 2 + Math.sin(t) * 0.4, PAINTS.tank.default, { tread: t * 30 });
+      Draw.plane(ctx, 340, 230 + Math.sin(t * 1.6) * 10, PAINTS.plane.default, { bank: Math.sin(t * 1.3) * 0.5, scale: 1.4 });
+      UI.logo(ctx, W / 2, 130, t);
+      this.menu.draw(ctx, t);
+      UI.text(ctx, `HIGH SCORE ${U.fmt(Save.data.highScore)}`, W / 2, H - 52, 14, '#ffd23f');
+      Draw.coin(ctx, W / 2 - 40, H - 28, t);
+      UI.text(ctx, U.fmt(Save.data.coins), W / 2 - 28, H - 28, 14, '#ffd23f', 'left');
+      UI.text(ctx, 'v0.1 · Phase 1', W - 8, H - 10, 10, 'rgba(255,255,255,0.5)', 'right', { stroke: false });
+    } else if (this.state === 'levels') {
+      UI.text(ctx, 'SELECT LEVEL', W / 2, 50, 30, '#ffd23f');
+      this.menu.draw(ctx, t);
+    } else if (this.state === 'settings') {
+      UI.text(ctx, 'SETTINGS', W / 2, 120, 34, '#7df9ff');
+      this.menu.draw(ctx, t);
+      UI.text(ctx, 'M = mute anytime', W / 2, H - 40, 12, '#9ab');
+    } else if (this.state === 'howto') {
+      UI.text(ctx, 'HOW TO PLAY', W / 2, 50, 30, '#7df9ff');
+      UI.panel(ctx, 20, 80, W - 40, H - 180);
+      const lines = [
+        ['MOVE', 'Arrows / WASD  ·  drag on touch'],
+        ['FIRE', 'Automatic (Space if auto-fire off)'],
+        ['SMART BOMB', 'B  ·  clears the screen'],
+        ['SPECIAL', 'Shift  ·  Tank POUND / Plane ROLL'],
+        ['PAUSE', 'P or Esc  ·  M to mute'],
+        ['', ''],
+        ['TANK', 'Tough. Turret auto-aims. Rocks block you.'],
+        ['', 'Crush soldiers by driving over them.'],
+        ['PLANE', 'Fast. Bullets hit air units only —'],
+        ['', 'bombs drop on ground units in the reticle.'],
+        ['SWITCH', 'Drive / fly over a gate to transform.'],
+        ['', ''],
+        ['PICKUPS', 'S Spread · L Laser · M Missiles'],
+        ['', 'F Flame/Lightning · P Power · H Repair'],
+        ['', 'D Shield · R Rapid · G Magnet · B Bomb'],
+        ['COINS', 'Spend them on continues (shop soon!)'],
+      ];
+      lines.forEach(([a, b], i) => {
+        UI.text(ctx, a, 40, 112 + i * 27, 13, '#ffd23f', 'left', { stroke: false });
+        UI.text(ctx, b, 140, 112 + i * 27, 13, '#dfe', 'left', { stroke: false, weight: 'normal' });
+      });
+      this.menu.draw(ctx, t);
+    }
+    FX.draw(ctx);
+  }
+  renderOverlay(ctx, title, color) {
+    ctx.fillStyle = 'rgba(0,5,15,0.7)'; ctx.fillRect(0, 0, W, H);
+    UI.text(ctx, title, W / 2, 220, 48, color);
+    this.menu.draw(ctx, this.time);
+  }
+  renderGameOver(ctx) {
+    ctx.fillStyle = 'rgba(20,0,0,0.72)'; ctx.fillRect(0, 0, W, H);
+    UI.text(ctx, 'GAME OVER', W / 2, 200, 54, '#ff3b3b', 'center', { strokeW: 8 });
+    UI.text(ctx, `SCORE ${U.fmt(this.score)}`, W / 2, 270, 22, '#fff');
+    UI.text(ctx, `HIGH SCORE ${U.fmt(Save.data.highScore)}`, W / 2, 302, 15, '#ffd23f');
+    UI.text(ctx, `Coins collected: ${this.runCoins}`, W / 2, 340, 14, '#ffd23f');
+    this.menu.draw(ctx, this.time);
+  }
+  renderLevelClear(ctx) {
+    ctx.fillStyle = 'rgba(0,10,25,0.75)'; ctx.fillRect(0, 0, W, H);
+    UI.text(ctx, 'LEVEL CLEAR!', W / 2, 120, 46, '#ffd23f', 'center', { strokeW: 8 });
+    UI.text(ctx, this.level.name, W / 2, 168, 20, '#7df9ff');
+    UI.panel(ctx, 60, 200, W - 120, 240);
+    const secs = Math.floor(this.stats.time);
+    const rows = [
+      ['Enemies destroyed', U.fmt(this.stats.kills)],
+      ['Coins collected', U.fmt(this.runCoins)],
+      ['Lives lost', `${this.stats.deaths}`],
+      ['Time', `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`],
+      ['Clear bonus', `+${U.fmt(this.clearBonus)}`],
+      ['FINAL SCORE', U.fmt(this.score)],
+    ];
+    rows.forEach(([a, b], i) => {
+      const last = i === rows.length - 1;
+      UI.text(ctx, a, 84, 232 + i * 36, last ? 18 : 15, last ? '#ffd23f' : '#cde', 'left', { stroke: false });
+      UI.text(ctx, b, W - 84, 232 + i * 36, last ? 18 : 15, last ? '#ffd23f' : '#fff', 'right', { stroke: false });
+    });
+    this.menu.draw(ctx, this.time);
+  }
+}
