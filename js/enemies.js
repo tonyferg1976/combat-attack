@@ -231,6 +231,73 @@ const ETYPES = {
     draw(ctx, e, g) { Draw.mortar(ctx, e.x, e.y, g.theme.enemyAlt, { flash: e.flash > 0, recoil: e.recoil || 0 }); },
   },
 
+  crawler: {
+    // alien bug: skitters straight at you
+    layer: 'ground', r: 11, hp: 2, score: 90, coins: 1,
+    init(e) { e.spd = U.rand(90, 130); e.ang = Math.PI / 2; },
+    update(e, dt, g) {
+      const want = U.angle(e.x, e.y, g.player.x, g.player.y);
+      if (e.y < g.player.y - 40) e.ang += U.clamp(U.angDiff(e.ang, want), -2 * dt, 2 * dt);
+      e.x += Math.cos(e.ang) * e.spd * dt + Math.sin(e.t * 18) * 30 * dt; e.y += Math.sin(e.ang) * e.spd * dt;
+    },
+    draw(ctx, e, g) {
+      const p = e.flash > 0 ? FLASH : g.theme.enemy;
+      ctx.save(); ctx.translate(e.x, e.y); ctx.rotate(e.ang - Math.PI / 2);
+      Draw.shadow(ctx, 3, 4, 10, 8, 0.25);
+      ctx.strokeStyle = p.dark; ctx.lineWidth = 2;
+      for (let i = 0; i < 3; i++) for (const s of [-1, 1]) {
+        const w = Math.sin(e.t * 20 + i * 2 + (s > 0 ? 1 : 0)) * 3;
+        ctx.beginPath(); ctx.moveTo(s * 4, -4 + i * 5); ctx.lineTo(s * 12, -6 + i * 6 + w); ctx.stroke();
+      }
+      ctx.fillStyle = p.dark; ctx.beginPath(); ctx.ellipse(0, 2, 7, 10, 0, 0, TAU); ctx.fill();
+      ctx.fillStyle = p.body; ctx.beginPath(); ctx.ellipse(0, 1, 5.5, 8, 0, 0, TAU); ctx.fill();
+      ctx.fillStyle = p.glass; ctx.beginPath(); ctx.arc(-2.5, 8, 1.6, 0, TAU); ctx.arc(2.5, 8, 1.6, 0, TAU); ctx.fill();
+      ctx.restore();
+    },
+  },
+  sporePod: {
+    // pulsing pod that puffs slowing spores
+    layer: 'ground', r: 14, hp: 5, score: 180, coins: 2,
+    init(e) { e.fireT = U.rand(1, 2.5); },
+    update(e, dt, g) {
+      e.fireT -= dt;
+      if (e.fireT <= 0 && e.y > 10 && e.y < H - 120) {
+        e.fireT = g.diff.fire(2.8);
+        for (let i = 0; i < 6; i++) g.enemyShot(e.x, e.y, i / 6 * TAU + e.t, 90, { kind: 'spit', r: 5, color: '#c27bff', slow: 1.2, life: 4 });
+        e.puff = 1;
+      }
+      e.puff = Math.max(0, (e.puff || 0) - dt * 2);
+    },
+    draw(ctx, e, g) {
+      const p = e.flash > 0 ? FLASH : g.theme.enemyAlt;
+      const s = 1 + Math.sin(e.t * 4) * 0.06 + e.puff * 0.25;
+      ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.beginPath(); ctx.ellipse(e.x + 3, e.y + 5, 15, 10, 0, 0, TAU); ctx.fill();
+      ctx.fillStyle = p.dark; ctx.beginPath(); ctx.arc(e.x, e.y, 15 * s, 0, TAU); ctx.fill();
+      ctx.fillStyle = p.body; ctx.beginPath(); ctx.arc(e.x, e.y, 12 * s, 0, TAU); ctx.fill();
+      ctx.fillStyle = p.light;
+      for (let i = 0; i < 5; i++) { const a = i / 5 * TAU + e.t * 0.5; ctx.beginPath(); ctx.arc(e.x + Math.cos(a) * 7 * s, e.y + Math.sin(a) * 7 * s, 2.5, 0, TAU); ctx.fill(); }
+      ctx.fillStyle = e.flash > 0 ? '#fff' : `rgba(220,160,255,${0.6 + 0.4 * Math.sin(e.t * 5)})`; ctx.beginPath(); ctx.arc(e.x, e.y, 4 * s, 0, TAU); ctx.fill();
+    },
+  },
+  asteroid: {
+    // drifting space rock: shoot it or steer round it
+    layer: 'air', r: 20, hp: 8, score: 120, coins: 1,
+    init(e) { e.r = e.r || U.rand(14, 28); e.hp = e.r / 2.5; e.vx = U.rand(-40, 40); e.vy = U.rand(70, 130); e.rot = 0; e.vr = U.rand(-2, 2); e.seed = Math.random() * 1e6; },
+    update(e, dt) { e.x += e.vx * dt; e.y += e.vy * dt; e.rot += e.vr * dt; },
+    draw(ctx, e) {
+      const rng = U.rng(e.seed | 0);
+      ctx.save(); ctx.translate(e.x, e.y); ctx.rotate(e.rot);
+      ctx.fillStyle = e.flash > 0 ? '#fff' : '#5a5560';
+      ctx.beginPath();
+      for (let i = 0; i < 9; i++) { const a = i / 9 * TAU, rr = e.r * (0.75 + rng() * 0.3); i ? ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr) : ctx.moveTo(Math.cos(a) * rr, Math.sin(a) * rr); }
+      ctx.closePath(); ctx.fill();
+      ctx.fillStyle = e.flash > 0 ? '#fff' : '#79737f'; ctx.beginPath(); ctx.arc(-e.r * 0.25, -e.r * 0.25, e.r * 0.45, 0, TAU); ctx.fill();
+      ctx.fillStyle = 'rgba(0,0,0,0.35)';
+      for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.arc((rng() - 0.5) * e.r, (rng() - 0.5) * e.r, e.r * (0.12 + rng() * 0.12), 0, TAU); ctx.fill(); }
+      ctx.restore();
+    },
+  },
+
   // ---------------- OBSTACLES (block the tank) ----------------
   rock: {
     layer: 'ground', r: 22, hp: 12, score: 20, coins: 1, obstacle: true, untargetable: true,

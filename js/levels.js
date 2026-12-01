@@ -63,11 +63,66 @@ const LEVELS = [
       plane: { vee: 2, line: 2, curve: 2, bomber: 2, gunship: 1, drones: 1, boats: 3, aa: 1 },
     },
   },
-  { id: 6, name: 'VOLCANO CORE' },
-  { id: 7, name: 'NEON CITY' },
-  { id: 8, name: 'STORM SKIES' },
-  { id: 9, name: 'ALIEN SWAMP' },
-  { id: 10, name: 'ORBITAL STATION' },
+  {
+    id: 6, name: 'VOLCANO CORE', theme: 'volcanoCore', music: 'volcanoCore', ready: true, seed: 67,
+    sections: [
+      { vehicle: 'tank',  length: 90, boss: 'magmaGolem', bossMusic: 'miniBoss' },
+      { vehicle: 'plane', length: 90, boss: 'lavaDrill',  bossMusic: 'miniBoss' },
+      { vehicle: 'plane', length: 95, boss: 'dragonMech', bossMusic: 'boss', switchAt: 50, switchTo: 'tank', main: true },
+    ],
+    waves: {
+      tank:  { tanks: 3, turrets: 2, mortars: 2, obstacles: 2, troops: 1, gunship: 1, swoop: 1 },
+      plane: { vee: 2, line: 2, curve: 2, swoop: 2, bomber: 2, gunship: 1, drones: 2, ground: 1, aa: 2 },
+    },
+  },
+  {
+    id: 7, name: 'NEON CITY', theme: 'neonCity', music: 'neonCity', ready: true, seed: 71,
+    sections: [
+      { vehicle: 'plane', length: 90, boss: 'hoverPolice', bossMusic: 'miniBoss' },
+      { vehicle: 'tank',  length: 90, boss: 'laserGrid',   bossMusic: 'miniBoss' },
+      { vehicle: 'tank',  length: 95, boss: 'titan',       bossMusic: 'boss', switchAt: 50, switchTo: 'plane', main: true },
+    ],
+    waves: {
+      tank:  { tanks: 2, turrets: 2, buggies: 2, troops: 2, aa: 1, obstacles: 1, drones: 2, gunship: 1 },
+      plane: { vee: 2, line: 2, curve: 3, swoop: 2, drones: 3, gunship: 2, ground: 1, aa: 2 },
+    },
+  },
+  {
+    id: 8, name: 'STORM SKIES', theme: 'stormSkies', music: 'stormSkies', ready: true, seed: 83,
+    sections: [
+      { vehicle: 'plane', length: 90, boss: 'warBlimp',    bossMusic: 'miniBoss' },
+      { vehicle: 'tank',  length: 90, boss: 'teslaTower',  bossMusic: 'miniBoss' },
+      { vehicle: 'tank',  length: 95, boss: 'skyFortress', bossMusic: 'boss', switchAt: 45, switchTo: 'plane', main: true },
+    ],
+    waves: {
+      tank:  { tanks: 3, turrets: 2, aa: 2, mortars: 1, obstacles: 2, vee: 1, bomber: 1 },
+      plane: { vee: 3, line: 2, curve: 2, swoop: 2, bomber: 2, gunship: 2, drones: 1, aa: 2 },
+    },
+  },
+  {
+    id: 9, name: 'ALIEN SWAMP', theme: 'alienSwamp', music: 'alienSwamp', ready: true, seed: 89,
+    sections: [
+      { vehicle: 'tank',  length: 90, boss: 'spitter',      bossMusic: 'miniBoss' },
+      { vehicle: 'plane', length: 90, boss: 'sporeCluster', bossMusic: 'miniBoss' },
+      { vehicle: 'tank',  length: 95, boss: 'hiveQueen',    bossMusic: 'boss', switchAt: 50, switchTo: 'plane', main: true },
+    ],
+    waves: {
+      tank:  { crawlers: 4, spores: 2, tanks: 1, turrets: 1, obstacles: 1, drones: 2, swoop: 1 },
+      plane: { drones: 3, swoop: 2, curve: 2, vee: 1, bomber: 1, gunship: 1, crawlers: 2, spores: 2 },
+    },
+  },
+  {
+    id: 10, name: 'ORBITAL STATION', theme: 'orbitalStation', music: 'orbitalStation', ready: true, seed: 101,
+    sections: [
+      { vehicle: 'plane', length: 90, boss: 'sentinels',   bossMusic: 'miniBoss' },
+      { vehicle: 'tank',  length: 90, boss: 'defenceGrid', bossMusic: 'miniBoss' },
+      { vehicle: 'tank',  length: 100, boss: 'mothership', bossMusic: 'finalBoss', switchAt: 50, switchTo: 'plane', main: true },
+    ],
+    waves: {
+      tank:  { turrets: 3, tanks: 2, aa: 2, asteroids: 2, drones: 2, obstacles: 1 },
+      plane: { asteroids: 3, vee: 2, curve: 2, swoop: 2, drones: 2, bomber: 2, gunship: 1, aa: 1 },
+    },
+  },
 ];
 
 // Wave patterns. Each spawns a group of enemies (possibly staggered).
@@ -135,6 +190,18 @@ const WAVES = {
   mortars(g) {
     const n = U.randi(1, 2);
     for (let i = 0; i < n; i++) g.spawn('mortar', U.rand(50, W - 50), -30 - i * 90);
+  },
+  crawlers(g) {
+    const x = U.rand(80, W - 80);
+    for (let i = 0; i < 6; i++) g.later(i * 0.25, () => g.spawn('crawler', x + U.rand(-60, 60), -20));
+  },
+  spores(g) {
+    const n = U.randi(1, 2);
+    for (let i = 0; i < n; i++) g.spawn('sporePod', U.rand(50, W - 50), -30 - i * 90);
+  },
+  asteroids(g) {
+    const n = U.randi(3, 5);
+    for (let i = 0; i < n; i++) g.later(i * 0.4, () => g.spawn('asteroid', U.rand(30, W - 30), -40));
   },
   obstacles(g) {
     const n = U.randi(2, 4);

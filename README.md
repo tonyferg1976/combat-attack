@@ -19,6 +19,23 @@ Open `index.html` in any modern browser, or play online at **https://tonyferg197
 
 ## What's in this build
 
+### Phase 4: Levels 6–10 and the final boss
+
+| Level | Hazard | Mini-boss 1 | Mini-boss 2 | Main boss |
+|---|---|---|---|---|
+| 6 · Volcano Core | Lava lakes burn the tank; eruptions rain lava bombs | Magma Golem (rock armour, lava boulders, ground slams) | Lava Drill (burrows under you, erupts, spirals) | Inferno Dragon Mech (fire-breath sweeps, wing guns, dive attacks) |
+| 7 · Neon City | Darkness: ground units only show near lights; searchlights call in drones if they spot you | Hover Police (spotlight that locks on, drone bay) | Rooftop Laser Grid (sweeping laser fences with a gap, so find it!) | Titan Robot (fist slams on your position, tracking eye laser, missiles) |
+| 8 · Storm Skies | Wind gusts push the plane; lightning strikes (move out of the marked column) | War Blimp (broadsides, bomb bay) | Tesla Tower (arcs between pylons, zaps, lightning) | Sky Fortress (propeller armour, broadside cannons, fighters, beam) |
+| 9 · Alien Swamp | Toxic pools slow and sting the tank; alien crawlers and spore pods | Spitter Beast (acid that leaves toxic puddles, homing spores) | Spore Pod Cluster (orbiting pods, pulsing spore rings) | Hive Queen (egg sacs hatch minions, acid rain, charges) |
+| 10 · Orbital Station | Zero-g drift for both vehicles; asteroids; tank confined to the station deck | Twin Sentinels (deadly energy tether between them) | Core Defence Grid (rotating beam cross, shield nodes) | **The Mothership:** a three-stage final boss that turns the attacks of earlier bosses against you |
+
+Also new:
+- Beat Level 10 for a **MISSION COMPLETE** screen with fireworks and your all-time stats
+- New enemies: alien crawlers, spore pods and asteroids
+- Six new music tracks, including a final-boss theme
+- Big bosses flash less when hit, so their colours stay readable
+
+
 ### Phase 3: Levels 2–5
 
 | Level | Hazard | Mini-boss 1 | Mini-boss 2 | Main boss |
@@ -72,7 +89,7 @@ Also new in this phase:
 | 1 ✅ | Core engine, both vehicles, weapons, pickups, sound, Level 1 + 3 bosses |
 | 2 ✅ | Shop (upgrades, consumables, paint jobs, loadouts), checkpoints and expanded saving |
 | 3 ✅ | Levels 2–5: Desert Canyon, Frozen Tundra, Jungle Ruins, Ocean Strike |
-| 4 | Levels 6–10: Volcano Core, Neon City, Storm Skies, Alien Swamp, Orbital Station + final boss |
+| 4 ✅ | Levels 6–10: Volcano Core, Neon City, Storm Skies, Alien Swamp, Orbital Station + final boss |
 | 5 | Polish, balancing, mobile tuning |
 
 ## Testing shortcuts
@@ -100,6 +117,7 @@ js/player.js      tank / plane player
 js/enemies.js     regular enemies and obstacles
 js/bosses.js      boss framework + Level 1 bosses
 js/bosses2.js     Level 2–5 bosses
+js/bosses3.js     Level 6–10 bosses, including the Mothership
 js/levels.js      level data and wave patterns
 js/ui.js          menus and HUD
 js/shop.js        the shop screen and its catalogue
