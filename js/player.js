@@ -3,12 +3,23 @@
 
 const PAINTS = {
   tank: {
-    default: { name: 'Steel Blue', body: '#3f78c9', dark: '#23467a', light: '#7fb0f0', accent: '#ffcc33', tread: '#1a1f29' },
+    default: { name: 'Steel Blue', price: 0,    body: '#3f78c9', dark: '#23467a', light: '#7fb0f0', accent: '#ffcc33', tread: '#1a1f29' },
+    desert:  { name: 'Desert Camo', price: 200, body: '#c9a76a', dark: '#8a6a3a', light: '#ead1a0', accent: '#6b4f2a', tread: '#2a2116' },
+    jungle:  { name: 'Jungle Camo', price: 200, body: '#4d6b35', dark: '#2c3f1e', light: '#7fa05a', accent: '#c2b280', tread: '#1a2112' },
+    chrome:  { name: 'Chrome',      price: 500, body: '#b9c2cc', dark: '#6c7682', light: '#ffffff', accent: '#3ae0ff', tread: '#22262b' },
+    neon:    { name: 'Neon Rider',  price: 800, body: '#1d1d2e', dark: '#0d0d18', light: '#ff3cf0', accent: '#3affd2', tread: '#08080f' },
+    gold:    { name: 'Solid Gold',  price: 1500, body: '#e8b923', dark: '#9c7410', light: '#fff1a8', accent: '#c0392b', tread: '#3a2d08' },
   },
   plane: {
-    default: { name: 'Sky Ace', body: '#e9eef5', dark: '#5d7fa8', light: '#ffffff', accent: '#e8412c', glass: '#4fd2ff' },
+    default: { name: 'Sky Ace',     price: 0,    body: '#e9eef5', dark: '#5d7fa8', light: '#ffffff', accent: '#e8412c', glass: '#4fd2ff' },
+    arctic:  { name: 'Arctic Fox',  price: 200, body: '#ffffff', dark: '#9fb6c8', light: '#ffffff', accent: '#2d8cff', glass: '#9be7ff' },
+    stealth: { name: 'Stealth',     price: 300, body: '#3a3f47', dark: '#1e2126', light: '#5c636e', accent: '#ff3b3b', glass: '#ffb02d' },
+    racer:   { name: 'Racer Red',   price: 300, body: '#e8412c', dark: '#8f1d10', light: '#ff8f7d', accent: '#ffffff', glass: '#ffe066' },
+    neon:    { name: 'Neon Ghost',  price: 800, body: '#1d1d2e', dark: '#0d0d18', light: '#3affd2', accent: '#ff3cf0', glass: '#3affd2' },
+    gold:    { name: 'Solid Gold',  price: 1500, body: '#e8b923', dark: '#9c7410', light: '#fff1a8', accent: '#c0392b', glass: '#ffffff' },
   },
 };
+const paintOf = (kind) => PAINTS[kind][Save.data.paint[kind]] || PAINTS[kind].default;
 
 class Player {
   constructor(g, mode) {
@@ -16,13 +27,15 @@ class Player {
     const up = Save.data.upgrades;
     this.maxHp = 10 + (up.armor || 0) * 2;
     this.hp = this.maxHp;
-    this.lives = 3 + (g.bonusLives || 0);
-    this.weapon = 'basic';
+    this.lives = 3 + (up.lives || 0);
+    const lo = Save.data.loadout;
+    this.weapon = Save.data.weaponsOwned.includes(lo) ? lo : 'basic';
     this.wlvl = 1 + Math.min(2, up.startPower || 0);
     this.bombs = 2 + (up.bombs || 0);
     this.speedMul = 1 + (up.speed || 0) * 0.07;
     this.magnetBase = 60 + (up.magnet || 0) * 25;
     this.specialCdMul = 1 - (up.special || 0) * 0.12;
+    this.dmgBonus = (up.damage || 0) * 0.08;
     this.setMode(mode);
     this.reset();
   }
@@ -188,6 +201,12 @@ class Player {
     amount *= g.diff.dmgTaken;
     this.hp -= amount;
     this.invuln = 0.9; this.hitFlash = 0.15;
+    const items = Save.data.items;
+    if (this.hp > 0 && this.hp < this.maxHp * 0.25 && (items.repair || 0) > 0) {
+      items.repair--; Save.write();
+      this.hp = Math.min(this.maxHp, this.hp + this.maxHp * 0.5);
+      Sound.play('heal'); FX.text(this.x, this.y - 30, 'REPAIR KIT!', '#3ddc84', 15, 1.2);
+    }
     FX.addShake(6); Sound.play('playerHit'); FX.doFlash(0.25, '#f33');
     FX.spark(this.x, this.y, '#ffcc66', 10, 200);
     if (this.hp <= 0) this.die();
@@ -210,31 +229,30 @@ class Player {
     const blink = this.invuln > 0 && !this.transform && Math.floor(this.invuln * 16) % 2 === 0;
     if (blink) ctx.globalAlpha = 0.45;
     const flash = this.hitFlash > 0;
-    const paint = Save.data.paint;
-    if (this.transform) {
+        if (this.transform) {
       const tr = this.transform, k = tr.t / tr.dur;
       const glow = 1 - Math.abs(k - 0.45) / 0.45;
       if (!tr.swapped) {
         const s = 1 + k * 0.4;
-        if (this.mode === 'tank') Draw.tank(ctx, this.x, this.y, 0, -Math.PI / 2, PAINTS.tank[paint.tank] || PAINTS.tank.default, { scale: s, flash: glow > 0.6 });
-        else Draw.plane(ctx, this.x, this.y, PAINTS.plane[paint.plane] || PAINTS.plane.default, { scale: s, flash: glow > 0.6 });
+        if (this.mode === 'tank') Draw.tank(ctx, this.x, this.y, 0, -Math.PI / 2, paintOf('tank'), { scale: s, flash: glow > 0.6 });
+        else Draw.plane(ctx, this.x, this.y, paintOf('plane'), { scale: s, flash: glow > 0.6 });
       } else {
         const s = 0.6 + Math.min(1, (k - 0.45) / 0.4) * 0.4;
         const spin = (1 - Math.min(1, (k - 0.45) / 0.5)) * TAU;
-        if (this.mode === 'plane') Draw.plane(ctx, this.x, this.y, PAINTS.plane[paint.plane] || PAINTS.plane.default, { scale: s * 1.05, bank: Math.sin(spin), flash: glow > 0.6 });
-        else Draw.tank(ctx, this.x, this.y, spin, -Math.PI / 2 + spin, PAINTS.tank[paint.tank] || PAINTS.tank.default, { scale: s * 1.05, flash: glow > 0.6 });
+        if (this.mode === 'plane') Draw.plane(ctx, this.x, this.y, paintOf('plane'), { scale: s * 1.05, bank: Math.sin(spin), flash: glow > 0.6 });
+        else Draw.tank(ctx, this.x, this.y, spin, -Math.PI / 2 + spin, paintOf('tank'), { scale: s * 1.05, flash: glow > 0.6 });
       }
       ctx.globalCompositeOperation = 'lighter';
       ctx.fillStyle = `rgba(125,249,255,${glow * 0.5})`; ctx.beginPath(); ctx.arc(this.x, this.y, 30 + glow * 20, 0, TAU); ctx.fill();
       ctx.globalCompositeOperation = 'source-over';
     } else if (this.mode === 'tank') {
-      Draw.tank(ctx, this.x, this.y, this.body, this.turret, PAINTS.tank[paint.tank] || PAINTS.tank.default, { tread: this.tread, recoil: this.recoil, flash });
+      Draw.tank(ctx, this.x, this.y, this.body, this.turret, paintOf('tank'), { tread: this.tread, recoil: this.recoil, flash });
     } else {
       // bomb reticle
       ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 1.5;
       const ry = this.y - 150;
       ctx.beginPath(); ctx.arc(this.x, ry, 10, 0, TAU); ctx.moveTo(this.x - 16, ry); ctx.lineTo(this.x - 6, ry); ctx.moveTo(this.x + 6, ry); ctx.lineTo(this.x + 16, ry); ctx.stroke();
-      Draw.plane(ctx, this.x, this.y, PAINTS.plane[paint.plane] || PAINTS.plane.default, { bank: this.bank, flash, scale: this.rollT > 0 ? 1.12 : 1 });
+      Draw.plane(ctx, this.x, this.y, paintOf('plane'), { bank: this.bank, flash, scale: this.rollT > 0 ? 1.12 : 1 });
     }
     ctx.globalAlpha = 1;
     if (this.shield > 0) {

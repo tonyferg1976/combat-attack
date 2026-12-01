@@ -30,13 +30,17 @@ class Game {
     this.state = 'title';
     Input.setButtons([]);
     Sound.playMusic(SONGS.title, 'title');
-    this.menu = new Menu([
-      { label: 'PLAY', action: () => this.startLevel(Math.min(Save.data.unlocked, LEVELS.filter((l) => l.ready).length) - 1) },
+    const cp = Save.data.checkpoint;
+    const items = [];
+    if (cp && LEVELS[cp.level] && LEVELS[cp.level].ready) items.push({ label: 'CONTINUE', sub: `Level ${cp.level + 1} · Section ${cp.section + 1}`, action: () => this.startLevel(cp.level, cp.section, cp) });
+    items.push(
+      { label: cp ? 'NEW GAME' : 'PLAY', action: () => this.startLevel(Math.min(Save.data.unlocked, LEVELS.filter((l) => l.ready).length) - 1) },
       { label: 'LEVEL SELECT', action: () => this.goLevels() },
-      { label: 'SHOP', sub: 'coming in the next update', disabled: true },
+      { label: 'SHOP', action: () => this.goShop(() => this.goTitle()) },
       { label: 'SETTINGS', action: () => this.goSettings('title') },
       { label: 'HOW TO PLAY', action: () => this.goHowTo() },
-    ], { y: 330, h: 48 });
+    );
+    this.menu = new Menu(items, { y: items.length > 5 ? 300 : 330, h: 46, gap: 8 });
   }
   goLevels() {
     this.state = 'levels';
@@ -65,11 +69,20 @@ class Game {
       { label: () => `AUTO-FIRE  ${s.autoFire ? 'ON' : 'OFF'}`, adjust: () => { s.autoFire = !s.autoFire; apply(); } },
       { label: () => `DIFFICULTY  ${DIFFS[s.difficulty].name}`, adjust: (d) => { s.difficulty = (s.difficulty + d + 3) % 3; apply(); }, disabled: from === 'pause' },
       { label: () => `SCREEN SHAKE  ${s.shake ? 'ON' : 'OFF'}`, adjust: () => { s.shake = !s.shake; apply(); } },
+      { label: () => this.resetArm ? 'TAP AGAIN TO ERASE ALL' : 'RESET PROGRESS', disabled: from === 'pause', action: () => {
+        if (!this.resetArm) { this.resetArm = true; setTimeout(() => { this.resetArm = false; }, 3000); return; }
+        this.resetArm = false; Save.reset(); this.banner('PROGRESS RESET', '#ff5a3c', 1.4, '', 24);
+      } },
       { label: 'BACK', action: () => this.leaveSettings(prevState) },
-    ], { y: 200, h: 48, w: 320, onBack: () => this.leaveSettings(prevState) });
+    ], { y: 180, h: 46, w: 320, gap: 8, onBack: () => this.leaveSettings(prevState) });
   }
   leaveSettings() {
     if (this.settingsFrom === 'pause') { this.state = 'play'; this.pause(); } else this.goTitle();
+  }
+  goShop(onExit) {
+    this.state = 'shop';
+    Input.setButtons([]); Input.takeTaps();
+    this.shop = new Shop(this, () => { this.shop = null; onExit(); });
   }
   goHowTo() {
     this.state = 'howto';
@@ -90,7 +103,7 @@ class Game {
   resume() { this.state = 'play'; Input.setButtons(this.touchBtns); Input.takeTaps(); }
 
   // ======================= LEVEL FLOW =======================
-  startLevel(idx, secIdx = 0) {
+  startLevel(idx, secIdx = 0, cp = null) {
     const level = LEVELS[idx];
     if (!level || !level.ready) return;
     this.level = level; this.levelIdx = idx;
@@ -100,7 +113,17 @@ class Game {
     this.stats = { kills: 0, deaths: 0, time: 0 };
     this.enemies = []; this.bullets = []; this.ebullets = []; this.pickups = []; this.coins = []; this.bolts = []; this.queue = [];
     this.banners = []; FX.reset();
-    this.player = new Player(this, level.sections[secIdx].vehicle);
+    const p = this.player = new Player(this, level.sections[secIdx].vehicle);
+    if (cp) {
+      this.score = cp.score || 0;
+      p.weapon = cp.weapon; p.wlvl = cp.wlvl; p.lives = cp.lives; p.bombs = cp.bombs; p.shield = cp.shield || 0;
+    }
+    // consumables from the shop are used up at the start of a run
+    const it = Save.data.items, used = [];
+    if (it.shield > 0) { it.shield--; p.shield = Math.min(2, p.shield + 1); used.push('SHIELD'); }
+    if (it.bombs > 0) { it.bombs--; p.bombs += 2; used.push('+2 BOMBS'); }
+    if (it.life > 0) { it.life--; p.lives++; used.push('+1 LIFE'); }
+    if (used.length) { Save.write(); this.later(3.2, () => this.banner('SHOP ITEMS ACTIVE', '#3ddc84', 1.6, used.join(' · '), 22)); }
     this.scrollSpeed = 60;
     this.state = 'play';
     Input.setButtons(this.touchBtns); Input.takeTaps();
@@ -122,7 +145,19 @@ class Game {
   }
   later(delay, fn) { this.queue.push({ t: delay, fn }); }
 
+  saveCheckpoint(level, section) {
+    const p = this.player;
+    Save.data.checkpoint = { level, section, score: this.score, weapon: p.weapon, wlvl: p.wlvl, lives: Math.max(1, p.lives), bombs: p.bombs, shield: p.shield };
+    Save.write();
+  }
+  commitTotals() {
+    const t = Save.data.totals;
+    t.kills += this.stats.kills - (this.stats.committedKills || 0); this.stats.committedKills = this.stats.kills;
+    t.playTime += this.stats.time - (this.stats.committedTime || 0); this.stats.committedTime = this.stats.time;
+  }
   onBossDefeated(b) {
+    Save.data.totals.bosses++;
+    this.commitTotals();
     this.phase = 'clear'; this.phaseT = 0;
     Sound.stopMusic(0.5);
     setTimeout(() => Sound.play('victory'), 600);
@@ -138,14 +173,23 @@ class Game {
     sd.unlocked = Math.max(sd.unlocked, this.level.id + 1);
     sd.bestScores[this.level.id] = Math.max(sd.bestScores[this.level.id] || 0, this.score);
     sd.highScore = Math.max(sd.highScore, this.score);
+    sd.totals.levelsCleared++;
+    this.commitTotals();
+    const next = LEVELS[this.levelIdx + 1];
+    sd.checkpoint = next && next.ready ? { level: this.levelIdx + 1, section: 0, score: this.score, weapon: this.player.weapon, wlvl: this.player.wlvl, lives: Math.max(1, this.player.lives), bombs: this.player.bombs, shield: this.player.shield } : null;
     Save.write();
     Sound.playMusic(SONGS.shop, 'shop');
+    this.makeLevelClearMenu();
+  }
+  makeLevelClearMenu() {
+    this.state = 'levelclear';
     const next = LEVELS[this.levelIdx + 1];
     this.menu = new Menu([
-      next && next.ready ? { label: `NEXT: ${next.name}`, action: () => this.startLevel(this.levelIdx + 1) } : { label: 'MORE LEVELS COMING SOON', disabled: true },
+      next && next.ready ? { label: `NEXT: ${next.name}`, action: () => this.startLevel(this.levelIdx + 1, 0, Save.data.checkpoint) } : { label: 'MORE LEVELS COMING SOON', disabled: true },
+      { label: 'SHOP', action: () => this.goShop(() => this.makeLevelClearMenu()) },
       { label: 'PLAY AGAIN', action: () => this.startLevel(this.levelIdx) },
       { label: 'TITLE SCREEN', action: () => this.goTitle() },
-    ], { y: 470 });
+    ], { y: 462, h: 44, gap: 8 });
   }
   gameOver() {
     if (this.state !== 'play') return;
@@ -153,13 +197,24 @@ class Game {
     Input.setButtons([]);
     Sound.stopMusic(0.5); Sound.play('gameOver');
     Save.data.highScore = Math.max(Save.data.highScore, this.score);
+    this.commitTotals();
     Save.write();
+    this.makeGameOverMenu();
+  }
+  makeGameOverMenu() {
+    this.state = 'gameover';
     const cost = 100 * (this.continues + 1);
-    this.menu = new Menu([
-      { label: `CONTINUE (${cost} coins)`, sub: `you have ${U.fmt(Save.data.coins)}`, disabled: Save.data.coins < cost, action: () => this.doContinue(cost) },
+    const cp = Save.data.checkpoint;
+    const items = [
+      { label: `CONTINUE (${cost} coins)`, sub: `keep going from here · you have ${U.fmt(Save.data.coins)}`, disabled: Save.data.coins < cost, action: () => this.doContinue(cost) },
+    ];
+    if (cp && cp.level === this.levelIdx && cp.section > 0) items.push({ label: `RETRY SECTION ${cp.section + 1}`, action: () => this.startLevel(cp.level, cp.section, cp) });
+    items.push(
       { label: 'RETRY LEVEL', action: () => this.startLevel(this.levelIdx) },
+      { label: 'SHOP', action: () => this.goShop(() => this.makeGameOverMenu()) },
       { label: 'TITLE SCREEN', action: () => this.goTitle() },
-    ], { y: 400 });
+    );
+    this.menu = new Menu(items, { y: 372, h: 44, gap: 8 });
   }
   doContinue(cost) {
     Save.data.coins -= cost; Save.write();
@@ -267,6 +322,7 @@ class Game {
     for (const bn of this.banners) bn.t += dt;
     this.banners = this.banners.filter((b) => b.t < b.dur);
 
+    if (this.state === 'shop') { this.titleBg.update(dt, 40, true); this.shop.update(dt); return; }
     if (this.state === 'title' || this.state === 'levels' || this.state === 'settings' || this.state === 'howto') {
       this.titleBg.update(dt, 60, true);
       if (Input.pressed('mute')) this.toggleMute();
@@ -331,8 +387,10 @@ class Game {
         break;
       case 'clear':
         if (this.phaseT > 4) {
-          if (this.sectionIdx + 1 < this.level.sections.length) this.startSection(this.sectionIdx + 1);
-          else this.levelComplete();
+          if (this.sectionIdx + 1 < this.level.sections.length) {
+            this.saveCheckpoint(this.levelIdx, this.sectionIdx + 1);
+            this.startSection(this.sectionIdx + 1);
+          } else this.levelComplete();
           return;
         }
         break;
@@ -442,7 +500,7 @@ class Game {
         if (d < mag) { const s = 520 * (1 - d / mag) + 120; c.x += (p.x - c.x) / d * s * dt; c.y += (p.y - c.y) / d * s * dt; }
         if (d < p.r + 14) {
           this.coins.splice(i, 1);
-          this.runCoins += c.value; Save.data.coins += c.value; this.score += 10 * c.value;
+          this.runCoins += c.value; Save.data.coins += c.value; Save.data.totals.coinsEarned += c.value; this.score += 10 * c.value;
           Sound.play('coin');
           continue;
         }
@@ -538,6 +596,7 @@ class Game {
     if (FX.shake > 0 && (this.state === 'play')) ctx.translate(U.rand(-FX.shake, FX.shake) * 0.5, U.rand(-FX.shake, FX.shake) * 0.5);
     switch (this.state) {
       case 'title': case 'levels': case 'settings': case 'howto': this.renderMenus(ctx); break;
+      case 'shop': this.titleBg.draw(ctx); this.shop.draw(ctx); break;
       default: this.renderPlay(ctx);
     }
     ctx.restore();
@@ -653,14 +712,14 @@ class Game {
     const t = this.time;
     if (this.state === 'title') {
       // flying hero craft
-      Draw.tank(ctx, 52, 470 + Math.sin(t * 2) * 4, 0, -Math.PI / 2 + Math.sin(t) * 0.4, PAINTS.tank.default, { tread: t * 30 });
-      Draw.plane(ctx, 340, 230 + Math.sin(t * 1.6) * 10, PAINTS.plane.default, { bank: Math.sin(t * 1.3) * 0.5, scale: 1.4 });
+      Draw.tank(ctx, 52, 470 + Math.sin(t * 2) * 4, 0, -Math.PI / 2 + Math.sin(t) * 0.4, paintOf('tank'), { tread: t * 30 });
+      Draw.plane(ctx, 340, 230 + Math.sin(t * 1.6) * 10, paintOf('plane'), { bank: Math.sin(t * 1.3) * 0.5, scale: 1.4 });
       UI.logo(ctx, W / 2, 130, t);
       this.menu.draw(ctx, t);
       UI.text(ctx, `HIGH SCORE ${U.fmt(Save.data.highScore)}`, W / 2, H - 52, 14, '#ffd23f');
       Draw.coin(ctx, W / 2 - 40, H - 28, t);
       UI.text(ctx, U.fmt(Save.data.coins), W / 2 - 28, H - 28, 14, '#ffd23f', 'left');
-      UI.text(ctx, 'v0.1 · Phase 1', W - 8, H - 10, 10, 'rgba(255,255,255,0.5)', 'right', { stroke: false });
+      UI.text(ctx, 'v0.2 · Phase 2', W - 8, H - 10, 10, 'rgba(255,255,255,0.5)', 'right', { stroke: false });
     } else if (this.state === 'levels') {
       UI.text(ctx, 'SELECT LEVEL', W / 2, 50, 30, '#ffd23f');
       this.menu.draw(ctx, t);
@@ -687,7 +746,8 @@ class Game {
         ['PICKUPS', 'S Spread · L Laser · M Missiles'],
         ['', 'F Flame/Lightning · P Power · H Repair'],
         ['', 'D Shield · R Rapid · G Magnet · B Bomb'],
-        ['COINS', 'Spend them on continues (shop soon!)'],
+        ['COINS', 'Spend them in the SHOP on upgrades,'],
+        ['', 'items, paint jobs and starting weapons.'],
       ];
       lines.forEach(([a, b], i) => {
         UI.text(ctx, a, 40, 112 + i * 27, 13, '#ffd23f', 'left', { stroke: false });

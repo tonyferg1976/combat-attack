@@ -109,7 +109,7 @@ const Weapons = {
           return 0.05 * rapid;
         }
         // lightning chain
-        const range = 230 + lvl * 20;
+        const range = 340 + lvl * 25;
         let from = { x: p.x, y: p.y - 18 };
         const hit = new Set();
         const chains = 1 + lvl;
