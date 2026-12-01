@@ -47,7 +47,7 @@ const FX = {
     this.texts.push({ x, y, str, color, size, life, max: life });
   },
   addShake(v) { if (Save.data.settings.shake) this.shake = Math.min(18, this.shake + v); },
-  doFlash(v, color = '#fff') { this.flash = Math.max(this.flash, v); this.flashColor = color; },
+  doFlash(v, color = '#fff') { if (!Save.data.settings.flashes) return; this.flash = Math.max(this.flash, v); this.flashColor = color; },
 
   update(dt, scroll) {
     for (let i = this.parts.length - 1; i >= 0; i--) {

@@ -13,6 +13,9 @@ const Input = (() => {
   let mouseX = -1, mouseY = -1;
   // on-screen buttons (logical coords) — set by game while playing
   let buttons = [];
+  // floating joystick (touch scheme 'stick')
+  let stick = null; // {id, ax, ay, x, y}
+  const STICK_R = 46;
 
   const KEYMAP = {
     ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down',
@@ -59,6 +62,10 @@ const Input = (() => {
         if (b) {
           touches.set(t.identifier, { lx: p.x, ly: p.y, kind: b.id });
           held[b.id] = true; pressedQ.add(b.id);
+        } else if (buttons.length && Save.data.settings.touchScheme === 'stick' && !stick) {
+          // the joystick appears wherever your thumb lands
+          stick = { id: t.identifier, ax: p.x, ay: p.y, x: p.x, y: p.y };
+          touches.set(t.identifier, { lx: p.x, ly: p.y, kind: 'stick' });
         } else {
           touches.set(t.identifier, { lx: p.x, ly: p.y, kind: 'drag' });
         }
@@ -72,6 +79,12 @@ const Input = (() => {
         if (!tt) continue;
         const p = toLogical(t.clientX, t.clientY);
         if (tt.kind === 'drag') { dragDX += p.x - tt.lx; dragDY += p.y - tt.ly; }
+        if (tt.kind === 'stick' && stick) {
+          stick.x = p.x; stick.y = p.y;
+          // drag the base along if the thumb wanders far, so it never 'runs out'
+          const dx = stick.x - stick.ax, dy = stick.y - stick.ay, d = Math.hypot(dx, dy);
+          if (d > STICK_R * 1.6) { stick.ax = stick.x - dx / d * STICK_R * 1.6; stick.ay = stick.y - dy / d * STICK_R * 1.6; }
+        }
         tt.lx = p.x; tt.ly = p.y;
       }
     }, opt);
@@ -79,11 +92,12 @@ const Input = (() => {
       e.preventDefault();
       for (const t of e.changedTouches) {
         const tt = touches.get(t.identifier);
-        if (tt && tt.kind !== 'drag') held[tt.kind] = false;
+        if (tt && tt.kind === 'stick') stick = null;
+        else if (tt && tt.kind !== 'drag') held[tt.kind] = false;
         touches.delete(t.identifier);
       }
     };
-    canvas.addEventListener('touchend', end, opt);
+    canvas.addEventListener('touchend', (e) => { Sound.init(); end(e); }, opt);
     canvas.addEventListener('touchcancel', end, opt);
     canvas.addEventListener('mousedown', (e) => {
       Sound.init();
@@ -128,6 +142,11 @@ const Input = (() => {
     axis() {
       let x = (keys.right ? 1 : 0) - (keys.left ? 1 : 0) + padAxis.x;
       let y = (keys.down ? 1 : 0) - (keys.up ? 1 : 0) + padAxis.y;
+      if (stick) {
+        const dx = (stick.x - stick.ax) / STICK_R, dy = (stick.y - stick.ay) / STICK_R;
+        const m = Math.hypot(dx, dy);
+        if (m > 0.12) { x += dx / Math.max(1, m); y += dy / Math.max(1, m); }
+      }
       const m = Math.hypot(x, y);
       if (m > 1) { x /= m; y /= m; }
       return { x, y };
@@ -139,7 +158,13 @@ const Input = (() => {
     takeTaps() { return taps.splice(0); },
     putTaps(arr) { taps.unshift(...arr); },
     endFrame() { pressedQ.clear(); },
-    setButtons(b) { buttons = b; },
+    setButtons(b) { buttons = b; if (!b.length) stick = null; },
+    get stick() { return stick; },
+    STICK_R,
+    vibrate(ms) {
+      if (!Save.data.settings.vibrate || !touchMode || !navigator.vibrate) return;
+      try { navigator.vibrate(ms); } catch (e) { /* not supported */ }
+    },
     get touchMode() { return touchMode; },
     get mouse() { return { x: mouseX, y: mouseY }; },
   };

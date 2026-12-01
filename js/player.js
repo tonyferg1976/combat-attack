@@ -25,19 +25,26 @@ class Player {
   constructor(g, mode) {
     this.g = g;
     const up = Save.data.upgrades;
-    this.maxHp = 10 + (up.armor || 0) * 2;
+    this.applyUpgrades();
     this.hp = this.maxHp;
     this.lives = 3 + (up.lives || 0);
     const lo = Save.data.loadout;
     this.weapon = Save.data.weaponsOwned.includes(lo) ? lo : 'basic';
     this.wlvl = 1 + Math.min(2, up.startPower || 0);
     this.bombs = 2 + (up.bombs || 0);
+    this.setMode(mode);
+    this.reset();
+  }
+  // (re)read permanent shop upgrades — also used after a mid-level shop visit
+  applyUpgrades() {
+    const up = Save.data.upgrades;
+    const newMax = 10 + (up.armor || 0) * 2;
+    if (this.maxHp && this.hp !== undefined) this.hp += newMax - this.maxHp;
+    this.maxHp = newMax;
     this.speedMul = 1 + (up.speed || 0) * 0.07;
     this.magnetBase = 60 + (up.magnet || 0) * 25;
     this.specialCdMul = 1 - (up.special || 0) * 0.12;
     this.dmgBonus = (up.damage || 0) * 0.08;
-    this.setMode(mode);
-    this.reset();
   }
   reset() {
     this.x = W / 2; this.y = H - 120;
@@ -108,7 +115,8 @@ class Player {
     const grip = g.theme.drift ? 3.2 : 2.2;
     if (drag.x || drag.y) {
       const lim = sp * 2.4 * dt;
-      const dx = U.clamp(drag.x * 1.25, -lim, lim), dy = U.clamp(drag.y * 1.25, -lim, lim);
+      const sens = 1.25 * (Save.data.settings.dragSpeed || 1);
+      const dx = U.clamp(drag.x * sens, -lim, lim), dy = U.clamp(drag.y * sens, -lim, lim);
       if (icy) { mx += dx * 0.5; my += dy * 0.5; this.ivx = (this.ivx || 0) + dx * 0.5 / dt * 0.12; this.ivy = (this.ivy || 0) + dy * 0.5 / dt * 0.12; }
       else { mx += dx; my += dy; }
     }
@@ -251,7 +259,7 @@ class Player {
       this.hp = Math.min(this.maxHp, this.hp + this.maxHp * 0.5);
       Sound.play('heal'); FX.text(this.x, this.y - 30, 'REPAIR KIT!', '#3ddc84', 15, 1.2);
     }
-    FX.addShake(6); Sound.play('playerHit'); FX.doFlash(0.25, '#f33');
+    FX.addShake(6); Sound.play('playerHit'); FX.doFlash(0.25, '#f33'); Input.vibrate(45);
     FX.spark(this.x, this.y, '#ffcc66', 10, 200);
     if (this.hp <= 0) this.die();
     return true;
@@ -260,7 +268,7 @@ class Player {
   die() {
     const g = this.g;
     this.dead = true; this.lives--; this.respawnT = 1.8;
-    FX.explosion(this.x, this.y, 2.2); FX.addShake(14); Sound.play('death');
+    FX.explosion(this.x, this.y, 2.2); FX.addShake(14); Sound.play('death'); Input.vibrate([90, 60, 160]);
     g.stats.deaths++;
     // lose a weapon level
     if (this.wlvl > 1) this.wlvl--; else this.weapon = 'basic';

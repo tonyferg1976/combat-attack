@@ -6,11 +6,11 @@ All graphics, sound effects and music are generated in code. There are no image 
 
 ## Play
 
-Open `index.html` in any modern browser, or play online at **https://tonyferg1976.github.io/combat-attack/** once GitHub Pages is turned on (Settings → Pages → Deploy from branch `main`, folder `/ (root)`).
+Open `index.html` in any modern browser. On a phone, use **Share → Add to Home Screen** (iPhone) or **⋮ → Add to Home screen** (Android) to install it like an app. You can or play online at **https://tonyferg1976.github.io/combat-attack/** once GitHub Pages is turned on (Settings → Pages → Deploy from branch `main`, folder `/ (root)`).
 
 | Action | Keyboard | Gamepad | Touch |
 |---|---|---|---|
-| Move | Arrows / WASD | Left stick / D-pad | Drag anywhere |
+| Move | Arrows / WASD | Left stick / D-pad | Drag anywhere, or a floating joystick (Settings → Controls) |
 | Fire | Automatic (Space if auto-fire is off) | A | Automatic |
 | Smart bomb | B | B / X | BOMB button |
 | Special (Tank POUND / Plane ROLL) | Shift | Y / bumpers | POUND / ROLL button |
@@ -18,6 +18,21 @@ Open `index.html` in any modern browser, or play online at **https://tonyferg197
 | Mute | M | | 🔊 button (top bar in game, bottom-left on menus) |
 
 ## What's in this build
+
+### Phase 5: mobile controls and polish
+
+- **Touch controls**
+  - Choose **DRAG** (your vehicle follows your finger) or **JOYSTICK** (a thumb-stick appears wherever you touch) in Settings → Controls
+  - Adjustable drag speed
+  - Bigger BOMB and special buttons, lifted clear of the screen edge
+  - Vibration on hits, deaths, bombs and boss kills (Android)
+  - A first-play hint explains the controls
+- **Fullscreen** option, plus **Add to Home Screen** support (app icon and manifest), so it launches like an app
+- **Shop stop between sections:** after each mini-boss a VISIT SHOP button appears. Upgrades apply straight away.
+- **Coins are worth more in later levels** (x1 for Levels 1–3, up to x4 for Level 10), so the full shop is reachable
+- **Flash effects** toggle for anyone sensitive to screen flashes
+- A level and section label on the HUD; the settings menu now has a separate Controls page
+
 
 ### Phase 4: Levels 6–10 and the final boss
 
@@ -90,7 +105,7 @@ Also new in this phase:
 | 2 ✅ | Shop (upgrades, consumables, paint jobs, loadouts), checkpoints and expanded saving |
 | 3 ✅ | Levels 2–5: Desert Canyon, Frozen Tundra, Jungle Ruins, Ocean Strike |
 | 4 ✅ | Levels 6–10: Volcano Core, Neon City, Storm Skies, Alien Swamp, Orbital Station + final boss |
-| 5 | Polish, balancing, mobile tuning |
+| 5 ✅ | Polish, balancing, mobile controls |
 
 ## Testing shortcuts
 
