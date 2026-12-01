@@ -40,10 +40,10 @@ class Boss {
       if (bm.t > bm.warn && bm.t < bm.warn + bm.dur) {
         const pl = g.player;
         if (!pl.dead) {
-          const ex = bm.x + Math.cos(bm.a) * 1200, ey = bm.y + Math.sin(bm.a) * 1200;
+          const ex = bm.x + Math.cos(bm.a) * (bm.len || 1200), ey = bm.y + Math.sin(bm.a) * (bm.len || 1200);
           if (segDist(pl.x, pl.y, bm.x, bm.y, ex, ey) < bm.w / 2 + pl.r * 0.6) { if (bm.slow) pl.slowT = Math.max(pl.slowT || 0, bm.slow); if (!(pl.g.params.get('god') === '1')) pl.hurt(bm.dmg || 2); }
         }
-        if (Math.random() < 0.5) FX.spark(bm.x + Math.cos(bm.a) * U.rand(30, 600), bm.y + Math.sin(bm.a) * U.rand(30, 600), bm.color || '#ff6040', 1, 100);
+        if (Math.random() < 0.5) { const d = U.rand(20, Math.min(600, bm.len || 600)); FX.spark(bm.x + Math.cos(bm.a) * d, bm.y + Math.sin(bm.a) * d, bm.color || '#ff6040', 1, 100); }
       }
       if (bm.t > bm.warn + bm.dur) this.beams.splice(i, 1);
     }
@@ -57,10 +57,10 @@ class Boss {
       this.dieT += dt;
       this.y += 10 * dt;
       if (Math.random() < 0.35) {
-        FX.explosion(this.x + U.rand(-this.def.w / 2, this.def.w / 2), this.y + U.rand(-this.def.h / 2, this.def.h / 2), U.rand(0.8, 1.6));
+        FX.explosion(this.x + U.rand(-this.def.w / 2, this.def.w / 2), this.y + U.rand(-this.def.h / 2, this.def.h / 2), U.rand(0.8, 1.6) * (this.def.dieTime ? 1.5 : 1));
         Sound.play('explode'); FX.addShake(4);
       }
-      if (this.dieT > 2.4) {
+      if (this.dieT > (this.def.dieTime || 2.4)) {
         FX.explosion(this.x, this.y, 5); FX.doFlash(1, '#fff'); FX.addShake(18);
         for (let i = 0; i < 8; i++) FX.explosion(this.x + U.rand(-80, 80), this.y + U.rand(-60, 60), 1.5);
         Sound.play('bigExplode');
@@ -91,7 +91,7 @@ class Boss {
     if (this.state === 'done') return;
     // beam warnings below boss
     for (const bm of this.beams) {
-      const ex = bm.x + Math.cos(bm.a) * 1200, ey = bm.y + Math.sin(bm.a) * 1200;
+      const ex = bm.x + Math.cos(bm.a) * (bm.len || 1200), ey = bm.y + Math.sin(bm.a) * (bm.len || 1200);
       if (bm.t < bm.warn) {
         ctx.strokeStyle = `rgba(255,60,60,${0.25 + 0.35 * Math.abs(Math.sin(bm.t * 20))})`; ctx.lineWidth = 2;
         ctx.setLineDash([10, 8]); ctx.beginPath(); ctx.moveTo(bm.x, bm.y); ctx.lineTo(ex, ey); ctx.stroke(); ctx.setLineDash([]);

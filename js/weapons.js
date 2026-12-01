@@ -251,6 +251,15 @@ const Weapons = {
         ctx.fillStyle = '#7dff4a'; ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, TAU); ctx.fill();
         ctx.fillStyle = '#eaffd0'; ctx.beginPath(); ctx.arc(b.x - 1, b.y - 1, b.r * 0.35, 0, TAU); ctx.fill();
         break;
+      case 'puddle': {
+        const a = Math.min(1, b.life / 0.6) * Math.min(1, b.age * 4);
+        ctx.globalAlpha = a * 0.85;
+        ctx.fillStyle = '#2e8a1a'; ctx.beginPath(); ctx.ellipse(b.x, b.y, b.r + 3, b.r * 0.7 + 3, 0, 0, TAU); ctx.fill();
+        ctx.fillStyle = '#7dff4a'; ctx.beginPath(); ctx.ellipse(b.x, b.y, b.r, b.r * 0.7, 0, 0, TAU); ctx.fill();
+        ctx.fillStyle = '#d8ff8a'; ctx.beginPath(); ctx.arc(b.x - 6 + Math.sin(b.age * 5) * 3, b.y - 3, 3, 0, TAU); ctx.fill();
+        ctx.globalAlpha = 1;
+        break;
+      }
       case 'mine':
         ctx.fillStyle = '#333'; ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, TAU); ctx.fill();
         ctx.fillStyle = (Math.floor(b.age * 6) % 2) ? '#ff3030' : '#661010';

@@ -28,7 +28,7 @@ class Game {
     const fm = d.fireMul * (1 + lv * 0.06);
     return Object.assign({}, d, {
       fire: (base) => base / fm * U.rand(0.85, 1.15),
-      hp: d.hp * (1 + lv * 0.12), bossHp: d.bossHp * (1 + lv * 0.4),
+      hp: d.hp * (1 + lv * 0.12), bossHp: d.bossHp * (1 + lv * 0.35),
       bulletSpeed: d.bulletSpeed * (1 + lv * 0.03), density: d.density * (1 + lv * 0.04),
     });
   }
@@ -64,7 +64,7 @@ class Game {
       const best = Save.data.bestScores[l.id];
       return {
         label: `${l.id}. ${l.name}`, size: 16, disabled: locked,
-        sub: !l.ready ? 'coming soon' : locked ? 'locked' : best ? `best ${U.fmt(best)}` : '',
+        sub: !l.ready ? 'coming soon' : locked ? 'locked' : best ? `best ${U.fmt(best)}${l.id === LEVELS.length && Save.data.gameComplete ? '  ★ GAME COMPLETE' : ''}` : '',
         action: () => this.startLevel(i),
       };
     });
@@ -183,6 +183,7 @@ class Game {
     Save.write();
   }
   levelComplete() {
+    this.finalWin = this.levelIdx === LEVELS.length - 1;
     this.state = 'levelclear';
     Input.setButtons([]);
     const sd = Save.data;
@@ -202,6 +203,15 @@ class Game {
   makeLevelClearMenu() {
     this.state = 'levelclear';
     const next = LEVELS[this.levelIdx + 1];
+    if (this.finalWin) {
+      Save.data.gameComplete = true; Save.write();
+      this.menu = new Menu([
+        { label: 'SHOP', action: () => this.goShop(() => this.makeLevelClearMenu()) },
+        { label: 'PLAY AGAIN', action: () => this.startLevel(this.levelIdx) },
+        { label: 'TITLE SCREEN', action: () => this.goTitle() },
+      ], { y: 520, h: 44, gap: 8 });
+      return;
+    }
     this.menu = new Menu([
       next && next.ready ? { label: `NEXT: ${next.name}`, action: () => this.startLevel(this.levelIdx + 1, 0, Save.data.checkpoint) } : { label: 'MORE LEVELS COMING SOON', disabled: true },
       { label: 'SHOP', action: () => this.goShop(() => this.makeLevelClearMenu()) },
@@ -296,7 +306,7 @@ class Game {
     dmg *= e.armor || 1;
     e.hp -= dmg;
     // brief white hit-flash, rate-limited so heavily-hit targets keep their colours
-    if (!(e.nextFlash > this.time)) { e.flash = 0.05; e.nextFlash = this.time + 0.14; }
+    if (!(e.nextFlash > this.time)) { e.flash = 0.05; e.nextFlash = this.time + (e.part ? 0.3 : 0.14); }
     if ((e.armor || 1) < 1) Sound.play('clang'); else Sound.play('hit');
     if (e.hp <= 0) this.killEnemy(e);
   }
@@ -535,7 +545,8 @@ class Game {
         const k = b.age / b.flight;
         b.x = U.lerp(b.sx, b.tx, k); b.y = U.lerp(b.sy, b.ty, k) - Math.sin(k * Math.PI) * 90;
         if (b.age >= b.flight) {
-          FX.explosion(b.tx, b.ty, 0.9); Sound.play('bombHit'); FX.addShake(3);
+          FX.explosion(b.tx, b.ty, 0.9, b.puddle ? ['#d8ff8a', '#7dff4a', '#3a8a1a'] : undefined); Sound.play('bombHit'); FX.addShake(3);
+          if (b.puddle) this.ebullets.push({ kind: 'puddle', persist: true, x: b.tx, y: b.ty, vx: 0, vy: 0, r: 24, dmg: 0.6, slow: 1.2, life: 5, max: 5, age: 0 });
           if (!p.dead && p.vulnerable && U.dist2(p.x, p.y, b.tx, b.ty) < (b.radius + p.r * 0.5) ** 2) {
             if (this.params.get('god') !== '1') p.hurt(b.dmg);
           }
@@ -550,6 +561,7 @@ class Game {
         FX.ring(b.x, b.y, '#bff0ff', 220, 0.3, 3); Sound.play('clang');
         this.ebullets.splice(i, 1); continue;
       }
+      if (b.kind === 'puddle') b.y += this.scrollSpeed * dt;
       if (b.kind === 'mine') { b.vx *= Math.exp(-dt); b.vy *= Math.exp(-1.5 * dt); b.y += this.scrollSpeed * dt; }
       if (b.life <= 0 || b.y < -60 || b.y > H + 40 || b.x < -40 || b.x > W + 40) {
         if (b.kind === 'mine' && b.life <= 0) FX.explosion(b.x, b.y, 0.5);
@@ -638,7 +650,7 @@ class Game {
         if (this.params.get('god') !== '1') p.hurt(b.dmg || 1);
         else p.invuln = 0.3;
         if (b.kind === 'mine' || b.kind === 'emissile') FX.explosion(b.x, b.y, 0.6);
-        this.ebullets.splice(i, 1);
+        if (!b.persist) this.ebullets.splice(i, 1);
         if (p.dead) return;
       }
     }
@@ -697,7 +709,7 @@ class Game {
     // ground layer
     for (const e of this.enemies) if (!e.part && e.layer === 'ground') ETYPES[e.type].draw(ctx, e, this);
     if (this.boss && this.boss.def.ground) this.boss.draw(ctx);
-    for (const b of this.ebullets) if (b.kind === 'mine') Weapons.drawBullet(ctx, b);
+    for (const b of this.ebullets) if (b.kind === 'mine' || b.kind === 'puddle') Weapons.drawBullet(ctx, b);
     for (const b of this.ebullets) if (b.kind === 'lob') this.drawLobTarget(ctx, b);
     if (p.mode === 'plane') {
       ctx.strokeStyle = `rgba(255,70,50,${0.6 + 0.4 * Math.sin(this.time * 20)})`; ctx.lineWidth = 2;
@@ -723,7 +735,7 @@ class Game {
     }
     if (p.mode === 'plane' && !(p.transform && p.transform.to === 'plane' && !p.transform.swapped)) p.draw(ctx);
     for (const b of this.bullets) if (b.kind !== 'bomb') Weapons.drawBullet(ctx, b);
-    for (const b of this.ebullets) if (b.kind !== 'mine') Weapons.drawBullet(ctx, b);
+    for (const b of this.ebullets) if (b.kind !== 'mine' && b.kind !== 'puddle') Weapons.drawBullet(ctx, b);
     this.drawBolts(ctx);
     FX.draw(ctx);
     this.bg.drawHighClouds(ctx);
@@ -750,6 +762,9 @@ class Game {
         case 'sand': f.x += (220 + f.s * 300) * dt * (0.3 + (this.hz.stormK || 0)); f.y += (20 + this.scrollSpeed * 0.5) * dt; break;
         case 'rain': f.x -= 60 * dt; f.y += (620 + f.s * 200) * dt; break;
         case 'spray': f.y += (this.scrollSpeed + 30) * dt; f.x += Math.sin(this.time + f.ph) * 10 * dt; break;
+        case 'embers': f.x += Math.sin(this.time + f.ph) * 30 * dt; f.y -= (30 + f.s * 50) * dt; if (f.y < -10) { f.y = H + 10; f.x = U.rand(0, W); } break;
+        case 'spores': f.x += Math.sin(this.time * 0.6 + f.ph) * 22 * dt; f.y += (this.scrollSpeed * 0.3 + 12) * dt; break;
+        case 'stars': f.y += (300 + f.s * 500) * dt; break;
         case 'fireflies': f.x += Math.sin(this.time * 0.7 + f.ph) * 25 * dt; f.y += (this.scrollSpeed * 0.4 + Math.cos(this.time + f.ph) * 15) * dt; break;
       }
       if (f.y > H + 10) { f.y = -10; f.x = U.rand(-40, W + 40); }
@@ -765,6 +780,9 @@ class Game {
         case 'sand': ctx.strokeStyle = `rgba(240,200,130,${0.25 + f.s * 0.35})`; ctx.lineWidth = 1 + f.s; ctx.beginPath(); ctx.moveTo(f.x, f.y); ctx.lineTo(f.x - 10 - f.s * 18, f.y - 2); ctx.stroke(); break;
         case 'rain': ctx.strokeStyle = 'rgba(190,220,255,0.35)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(f.x, f.y); ctx.lineTo(f.x - 3, f.y + 14); ctx.stroke(); break;
         case 'spray': ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.fillRect(f.x, f.y, 2, 2); break;
+        case 'embers': { ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = `rgba(255,${120 + f.s * 100 | 0},40,${0.5 + 0.4 * Math.sin(this.time * 6 + f.ph)})`; ctx.fillRect(f.x, f.y, 2 + f.s * 2, 2 + f.s * 2); ctx.globalCompositeOperation = 'source-over'; break; }
+        case 'spores': { const a = 0.35 + 0.4 * Math.abs(Math.sin(this.time * 2 + f.ph)); ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = `rgba(190,120,255,${a})`; ctx.beginPath(); ctx.arc(f.x, f.y, 2 + f.s * 2, 0, TAU); ctx.fill(); ctx.globalCompositeOperation = 'source-over'; break; }
+        case 'stars': ctx.strokeStyle = `rgba(200,220,255,${0.25 + f.s * 0.5})`; ctx.lineWidth = 1 + f.s; ctx.beginPath(); ctx.moveTo(f.x, f.y); ctx.lineTo(f.x, f.y - 8 - f.s * 22); ctx.stroke(); break;
         case 'fireflies': { const a = 0.4 + 0.6 * Math.abs(Math.sin(this.time * 3 + f.ph)); ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = `rgba(220,255,120,${a * 0.6})`; ctx.beginPath(); ctx.arc(f.x, f.y, 2.5, 0, TAU); ctx.fill(); ctx.globalCompositeOperation = 'source-over'; break; }
       }
     }
@@ -853,7 +871,7 @@ class Game {
       UI.text(ctx, `HIGH SCORE ${U.fmt(Save.data.highScore)}`, W / 2, H - 52, 14, '#ffd23f');
       Draw.coin(ctx, W / 2 - 40, H - 28, t);
       UI.text(ctx, U.fmt(Save.data.coins), W / 2 - 28, H - 28, 14, '#ffd23f', 'left');
-      UI.text(ctx, 'v0.3 · Phase 3', W - 8, H - 10, 10, 'rgba(255,255,255,0.5)', 'right', { stroke: false });
+      UI.text(ctx, 'v0.4 · Phase 4', W - 8, H - 10, 10, 'rgba(255,255,255,0.5)', 'right', { stroke: false });
     } else if (this.state === 'levels') {
       UI.text(ctx, 'SELECT LEVEL', W / 2, 50, 30, '#ffd23f');
       this.menu.draw(ctx, t);
@@ -891,6 +909,32 @@ class Game {
     }
     FX.draw(ctx);
   }
+  renderVictory(ctx) {
+    const t = this.time;
+    ctx.fillStyle = 'rgba(2,4,14,0.86)'; ctx.fillRect(0, 0, W, H);
+    // fireworks
+    if (Math.random() < 0.08) { const x = U.rand(40, W - 40), y = U.rand(40, 260); FX.explosion(x, y, 1.2, [U.pick(['#ffd23f', '#7df9ff', '#ff4fa3', '#3ddc84']), '#fff']); Sound.play('explode'); }
+    UI.text(ctx, 'MISSION', W / 2, 92 + Math.sin(t * 2) * 3, 50, '#ffd23f', 'center', { strokeW: 9, strokeColor: '#3a1d00' });
+    UI.text(ctx, 'COMPLETE!', W / 2, 144 + Math.sin(t * 2) * 3, 50, '#ff5a3c', 'center', { strokeW: 9, strokeColor: '#3a0a00' });
+    UI.text(ctx, 'The Mothership is destroyed. Earth is safe.', W / 2, 192, 15, '#7df9ff', 'center', { strokeW: 3 });
+    Draw.tank(ctx, W / 2 - 70, 250, 0, -Math.PI / 2 + Math.sin(t) * 0.5, paintOf('tank'), { tread: t * 30 });
+    Draw.plane(ctx, W / 2 + 70, 246 + Math.sin(t * 2) * 6, paintOf('plane'), { bank: Math.sin(t * 1.5) * 0.4, scale: 1.2 });
+    UI.panel(ctx, 50, 290, W - 100, 206);
+    const tot = Save.data.totals;
+    const rows = [
+      ['Final level score', U.fmt(this.score)],
+      ['High score', U.fmt(Save.data.highScore)],
+      ['Enemies destroyed (all time)', U.fmt(tot.kills)],
+      ['Bosses defeated (all time)', U.fmt(tot.bosses)],
+      ['Coins earned (all time)', U.fmt(tot.coinsEarned)],
+    ];
+    rows.forEach(([a, b], i) => {
+      UI.text(ctx, a, 72, 320 + i * 36, 14, '#cde', 'left', { stroke: false });
+      UI.text(ctx, b, W - 72, 320 + i * 36, 15, i === 0 ? '#ffd23f' : '#fff', 'right', { stroke: false });
+    });
+    this.menu.draw(ctx, t);
+    FX.draw(ctx);
+  }
   renderOverlay(ctx, title, color) {
     ctx.fillStyle = 'rgba(0,5,15,0.7)'; ctx.fillRect(0, 0, W, H);
     UI.text(ctx, title, W / 2, 220, 48, color);
@@ -905,6 +949,7 @@ class Game {
     this.menu.draw(ctx, this.time);
   }
   renderLevelClear(ctx) {
+    if (this.finalWin) return this.renderVictory(ctx);
     ctx.fillStyle = 'rgba(0,10,25,0.75)'; ctx.fillRect(0, 0, W, H);
     UI.text(ctx, 'LEVEL CLEAR!', W / 2, 120, 46, '#ffd23f', 'center', { strokeW: 8 });
     UI.text(ctx, this.level.name, W / 2, 168, 20, '#7df9ff');

@@ -104,7 +104,8 @@ class Player {
     const drag = Input.consumeDrag();
     const sp = this.speed;
     let mx = ax.x * sp * dt, my = ax.y * sp * dt;
-    const icy = this.mode === 'tank' && g.theme.icy;
+    const icy = (this.mode === 'tank' && g.theme.icy) || g.theme.drift;
+    const grip = g.theme.drift ? 3.2 : 2.2;
     if (drag.x || drag.y) {
       const lim = sp * 2.4 * dt;
       const dx = U.clamp(drag.x * 1.25, -lim, lim), dy = U.clamp(drag.y * 1.25, -lim, lim);
@@ -113,16 +114,25 @@ class Player {
     }
     if (icy) {
       // ice: the tank keeps sliding and takes a moment to grip
-      const k = Math.min(1, dt * 2.2);
+      const k = Math.min(1, dt * grip);
       this.ivx = U.lerp(this.ivx || 0, ax.x * sp, k); this.ivy = U.lerp(this.ivy || 0, ax.y * sp, k);
       mx = mx - ax.x * sp * dt + this.ivx * dt; my = my - ax.y * sp * dt + this.ivy * dt;
-      if (Math.hypot(this.ivx, this.ivy) > 60 && Math.random() < 0.4) FX.spark(this.x + U.rand(-12, 12), this.y + 18, '#e8f6ff', 1, 40, 0.4, 2);
+      if (!g.theme.drift && Math.hypot(this.ivx, this.ivy) > 60 && Math.random() < 0.4) FX.spark(this.x + U.rand(-12, 12), this.y + 18, '#e8f6ff', 1, 40, 0.4, 2);
     } else { this.ivx = 0; this.ivy = 0; }
     const ox = this.x, oy = this.y;
     this.x = U.clamp(this.x + mx, 18, W - 18);
     const minY = this.mode === 'tank' ? H * 0.38 : H * 0.2;
     this.y = U.clamp(this.y + my, minY, H - 28);
     if (this.mode === 'tank') g.resolveObstacles(this);
+    if (this.mode === 'tank' && g.theme.hazardAt) {
+      // lava lakes burn, toxic pools slow and sting
+      const hz = g.theme.hazardAt(this.x, this.y, g);
+      if (hz) {
+        if (hz.slow) this.slowT = Math.max(this.slowT || 0, hz.slow);
+        if (this.vulnerable) { this.hurt(hz.dmg); if (!this.warned) { this.warned = true; FX.text(this.x, this.y - 36, hz.label, hz.color, 16, 1.2); } }
+        if (Math.random() < 0.5) FX.spark(this.x + U.rand(-14, 14), this.y + U.rand(-14, 14), hz.color, 1, 80, 0.5, 2.5);
+      }
+    }
     if (this.mode === 'tank' && g.theme.roadClamp) {
       // causeway: water either side pushes the tank back
       const rx = g.theme.roadX(g.bg.dist + (H - this.y)), half = g.theme.roadHalf - 16;
